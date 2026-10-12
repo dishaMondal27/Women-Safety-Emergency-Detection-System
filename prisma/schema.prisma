@@ -1,0 +1,265 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// User model: Extended with medicalId JSON, batteryThreshold, duressPin hash, createdAt
+model User {
+  id               String             @id @default(uuid())
+  name             String
+  email            String             @unique
+  passwordHash     String
+  phone            String?
+  medicalId        Json?              // e.g. { bloodGroup: "O+", allergies: [...], emergencyNotes: "..." }
+  batteryThreshold Int                @default(15) // percentage trigger for low battery alerts
+  duressPin        String?            // bcrypt hash of distress/coercion PIN
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  emergencyContacts EmergencyContact[]
+  refreshTokens     RefreshToken[]
+  shareLinks        ShareLink[]
+  sosIncidents      SosIncident[]
+  locationPings     LocationPing[]
+  emergencyEvents   EmergencyEvent[]
+  notifications     Notification[]
+  deviceTokens      DeviceToken[]
+  checkIns          CheckIn[]
+
+  @@map("users")
+}
+
+// EmergencyEvent model: id, userId, type, status, isSilent, location (Json), details (Json), createdAt, resolvedAt
+model EmergencyEvent {
+  id         String    @id @default(uuid())
+  userId     String
+  type       String    // sos | detected-fall | inactivity | location-jump | missed-checkin | duress
+  status     String    @default("active") // active | resolved | false-alarm
+  isSilent   Boolean   @default(false)
+  location   Json?     // { latitude, longitude, address, accuracy, speed }
+  details    Json?     // { contactsNotified: [...], acknowledgedBy: [...], audioUrl: "...", report: "...", notes: "..." }
+  createdAt  DateTime  @default(now())
+  resolvedAt DateTime?
+
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  contactAlerts ContactAlert[]
+
+  @@index([userId])
+  @@index([type])
+  @@index([status])
+  @@map("emergency_events")
+}
+
+// ContactAlert model: id, eventId, contactId, tier, channel, status, sentAt, deliveredAt, acknowledgedAt, error
+model ContactAlert {
+  id             String    @id @default(uuid())
+  eventId        String
+  contactId      String
+  tier           Int       // 1, 2, 3
+  channel        String    // sms | call | push
+  status         String    @default("pending") // pending | sent | delivered | failed | acknowledged
+  sentAt         DateTime  @default(now())
+  deliveredAt    DateTime?
+  acknowledgedAt DateTime?
+  error          String?
+  retryCount     Int       @default(0)
+  respondTokenHash String? @unique // Unique hashed token for /respond/[token]
+
+  event          EmergencyEvent    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  responses      ContactResponse[]
+
+  @@unique([eventId, contactId, tier, channel])
+  @@index([eventId])
+  @@index([status])
+  @@index([tier])
+  @@index([respondTokenHash])
+  @@map("contact_alerts")
+}
+
+// ContactResponse model: id, alertId, contactName, statusText ('On my way', 'Police called'), createdAt
+model ContactResponse {
+  id          String   @id @default(uuid())
+  alertId     String
+  contactName String
+  statusText  String   // e.g. "On my way", "Police called", "Reached safe zone"
+  createdAt   DateTime @default(now())
+
+  alert       ContactAlert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+
+  @@index([alertId])
+  @@map("contact_responses")
+}
+
+// Notification model: id, userId, type, payload (Json), readAt, createdAt
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  type      String    // emergency_alert | fall_detected | checkin_reminder | battery_low | safety_tip
+  payload   Json      // { title, message, eventId, priority, data: ... }
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([readAt])
+  @@map("notifications")
+}
+
+// DeviceToken model: id, userId, platform (android/ios/web), token, createdAt
+model DeviceToken {
+  id        String   @id @default(uuid())
+  userId    String
+  platform  String   // android | ios | web
+  token     String   // FCM token or WebPush subscription JSON
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, token])
+  @@index([userId])
+  @@map("device_tokens")
+}
+
+// EmergencyContact model: id, userId, name, phone, priorityTier, relation
+model EmergencyContact {
+  id           String   @id @default(uuid())
+  userId       String
+  name         String
+  phone        String
+  priorityTier Int      @default(1) // 1: Primary, 2: Secondary, 3: Extended circle
+  relation     String?  // Mom, Dad, Sister, Roommate, Colleague
+  consentStatus String  @default("verified") // pending | verified | declined | opted_out
+  consentToken String?  @unique // token for accept/decline SMS link
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([consentStatus])
+  @@map("emergency_contacts")
+}
+
+// RefreshToken model: id, userId, tokenHash, expiresAt, revoked
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tokenHash])
+  @@map("refresh_tokens")
+}
+
+// ShareLink model: id, userId, token (random 32-byte, hashed at rest), expiresAt, revoked
+model ShareLink {
+  id        String   @id @default(uuid())
+  userId    String
+  tokenHash String   @unique // SHA-256 hash of random 32-byte hex token
+  expiresAt DateTime
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tokenHash])
+  @@map("share_links")
+}
+
+// SOS Incident Reports
+model SosIncident {
+  id             String         @id @default(uuid())
+  userId         String
+  status         String         @default("ACTIVE") // ACTIVE, RESOLVED, CANCELLED
+  triggerType    String         @default("BUTTON_HOLD") // BUTTON_HOLD, DURESS_PIN, VOICE_KEYWORD, SHAKE, FALL_DETECTED
+  latitude       Float?
+  longitude      Float?
+  address        String?
+  batteryLevel   Int?
+  notes          String?
+  createdAt      DateTime       @default(now())
+  resolvedAt     DateTime?
+
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  locationPings  LocationPing[]
+
+  @@index([userId])
+  @@map("sos_incidents")
+}
+
+// Real-time location breadcrumbs
+model LocationPing {
+  id         String       @id @default(uuid())
+  userId     String
+  incidentId String?
+  latitude   Float
+  longitude  Float
+  accuracy   Float?
+  speed      Float?
+  timestamp  DateTime     @default(now())
+
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  incident   SosIncident? @relation(fields: [incidentId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@map("location_pings")
+}
+
+// Custom Community Safe Zones (Police assistance kiosks, 24/7 women shelters, verified safe hubs)
+model SafeZone {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  latitude    Float
+  longitude   Float
+  address     String
+  phone       String?
+  openStatus  String   @default("Open 24x7") // "Open 24x7", "Open Now", "Emergency"
+  verified    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("safe_zones")
+}
+
+// Safety Check-In: duration, scheduled local & QStash callback, one trusted contact notification, missed trigger
+model CheckIn {
+  id               String    @id @default(uuid())
+  userId           String
+  startedAt        DateTime  @default(now())
+  dueAt            DateTime
+  status           String    @default("active") // active | confirmed-safe | missed | cancelled
+  trustedContactId String?
+  activityName     String?   // optional note: e.g. "Evening walk", "Late commute"
+  durationMinutes  Int       @default(15)
+  pingCount        Int       @default(0) // count of 'Are you safe?' pings received from trusted contact
+  lastPingAt       DateTime?
+  confirmedAt      DateTime?
+  cancelledAt      DateTime?
+  missedAt         DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@index([dueAt])
+  @@map("check_ins")
+}
+

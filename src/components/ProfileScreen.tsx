@@ -1,0 +1,228 @@
+"use client";
+
+import React, { useState } from "react";
+import { useTheme } from "./ThemeProvider";
+import { nativeHaptics } from "@/lib/native";
+
+export function ProfileScreen({
+  userName = "Disha Sharma",
+  userEmail = "disha@saathsure.app",
+  userPhone,
+  userAvatar,
+  onEditProfile,
+  onLogout,
+}: {
+  userName?: string;
+  userEmail?: string;
+  userPhone?: string | null;
+  userAvatar?: string;
+  onEditProfile?: () => void;
+  onLogout?: () => void;
+}) {
+  const { theme, toggleTheme } = useTheme();
+  const [fallDetection, setFallDetection] = useState(true);
+  const [shakeSos, setShakeSos] = useState(true);
+  const [voiceHotword, setVoiceHotword] = useState(true);
+
+  return (
+    <div className="flex flex-col w-full px-4 py-3 space-y-4">
+      {/* Profile Header */}
+      <div className="bg-surface-container-low dark:bg-surface-container/60 rounded-2xl p-5 shadow-sm border border-primary/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-4 min-w-0">
+          <div className="relative flex-shrink-0">
+            <img
+              src={userAvatar || "/brand/hero-avatar.png"}
+              alt={userName}
+              className="w-16 h-16 rounded-full object-cover ring-4 ring-primary/20"
+            />
+            <span className="absolute bottom-0 right-0 w-4 h-4 bg-emerald-500 rounded-full ring-2 ring-surface-container-lowest" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-lg font-bold text-on-surface truncate">{userName}</h1>
+            <p className="text-xs text-on-surface-variant truncate">{userEmail}</p>
+            {userPhone && (
+              <p className="text-[11px] text-secondary font-medium truncate mt-0.5">{userPhone}</p>
+            )}
+            <div className="inline-flex items-center gap-1 mt-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Medical ID Active
+            </div>
+          </div>
+        </div>
+
+        {onEditProfile && (
+          <button
+            onClick={() => {
+              nativeHaptics.light();
+              onEditProfile();
+            }}
+            className="self-start sm:self-center px-3.5 py-1.5 rounded-full bg-primary/10 dark:bg-primary-container/40 text-primary dark:text-primary-fixed hover:bg-primary/20 text-xs font-bold transition-all flex items-center gap-1.5 shadow-xs"
+          >
+            <span className="material-symbols-outlined text-[16px]">edit</span>
+            <span>Edit Profile</span>
+          </button>
+        )}
+      </div>
+
+      {/* Hardware Safety Detection Toggles */}
+      <div className="bg-surface-container-lowest dark:bg-[#1E1329] rounded-xl p-4 shadow-sm border border-primary/10 space-y-3">
+        <h3 className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
+          Telemetry &amp; Sensor Triggers
+        </h3>
+
+        <div className="flex items-center justify-between py-1">
+          <div>
+            <p className="text-sm font-semibold text-on-surface">Fall &amp; Impact Detection</p>
+            <p className="text-[11px] text-on-surface-variant">
+              Accelerometry auto-SOS if sudden drop detected
+            </p>
+          </div>
+          <button
+            onClick={() => {
+              setFallDetection(!fallDetection);
+              nativeHaptics.light();
+            }}
+            className={`w-11 h-6 rounded-full relative transition-colors ${
+              fallDetection ? "bg-primary-container" : "bg-surface-container-highest"
+            }`}
+          >
+            <span
+              className={`w-5 h-5 rounded-full bg-white absolute top-0.5 transition-transform ${
+                fallDetection ? "right-0.5" : "left-0.5"
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between py-1">
+          <div>
+            <p className="text-sm font-semibold text-on-surface">Shake 3 Times SOS</p>
+            <p className="text-[11px] text-on-surface-variant">
+              Discreet physical gesture to start countdown
+            </p>
+          </div>
+          <button
+            onClick={() => {
+              setShakeSos(!shakeSos);
+              nativeHaptics.light();
+            }}
+            className={`w-11 h-6 rounded-full relative transition-colors ${
+              shakeSos ? "bg-primary-container" : "bg-surface-container-highest"
+            }`}
+          >
+            <span
+              className={`w-5 h-5 rounded-full bg-white absolute top-0.5 transition-transform ${
+                shakeSos ? "right-0.5" : "left-0.5"
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between py-1">
+          <div>
+            <p className="text-sm font-semibold text-on-surface">Voice Trigger (&quot;Bachao&quot;)</p>
+            <p className="text-[11px] text-on-surface-variant">
+              Continuous on-device offline keyword listener
+            </p>
+          </div>
+          <button
+            onClick={() => {
+              setVoiceHotword(!voiceHotword);
+              nativeHaptics.light();
+            }}
+            className={`w-11 h-6 rounded-full relative transition-colors ${
+              voiceHotword ? "bg-primary-container" : "bg-surface-container-highest"
+            }`}
+          >
+            <span
+              className={`w-5 h-5 rounded-full bg-white absolute top-0.5 transition-transform ${
+                voiceHotword ? "right-0.5" : "left-0.5"
+              }`}
+            />
+          </button>
+        </div>
+      </div>
+
+      {/* Theme & Display Options */}
+      <div className="bg-surface-container-lowest dark:bg-[#1E1329] rounded-xl p-4 shadow-sm border border-primary/10 space-y-3">
+        <h3 className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
+          Appearance &amp; Privacy
+        </h3>
+
+        <div className="flex items-center justify-between py-1">
+          <div className="flex items-center gap-2.5">
+            <span className="material-symbols-outlined text-primary dark:text-primary-fixed text-[20px]">
+              {theme === "dark" ? "dark_mode" : "light_mode"}
+            </span>
+            <div>
+              <p className="text-sm font-semibold text-on-surface">Dark Mode</p>
+              <p className="text-[11px] text-on-surface-variant">
+                {theme === "dark" ? "High-contrast nighttime theme" : "Calm lavender daylight theme"}
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => {
+              toggleTheme();
+              nativeHaptics.light();
+            }}
+            className={`w-11 h-6 rounded-full relative transition-colors ${
+              theme === "dark" ? "bg-primary-container" : "bg-surface-container-highest"
+            }`}
+          >
+            <span
+              className={`w-5 h-5 rounded-full bg-white absolute top-0.5 transition-transform ${
+                theme === "dark" ? "right-0.5" : "left-0.5"
+              }`}
+            />
+          </button>
+        </div>
+      </div>
+
+      {/* Quick Navigation Links */}
+      <div className="bg-surface-container-lowest dark:bg-[#1E1329] rounded-xl p-2 shadow-sm border border-primary/10 divide-y divide-primary/10">
+        <a
+          href="/medical/demo"
+          className="flex items-center justify-between p-3 hover:bg-surface-container-low transition-colors"
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="material-symbols-outlined text-rose-600 text-[20px]">
+              medical_services
+            </span>
+            <span className="text-xs font-semibold text-on-surface">Emergency Medical ID Card</span>
+          </div>
+          <span className="material-symbols-outlined text-on-surface-variant text-[18px]">
+            chevron_right
+          </span>
+        </a>
+
+        <a
+          href="/privacy"
+          className="flex items-center justify-between p-3 hover:bg-surface-container-low transition-colors"
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="material-symbols-outlined text-primary dark:text-primary-fixed text-[20px]">
+              security
+            </span>
+            <span className="text-xs font-semibold text-on-surface">Privacy &amp; Data Rights</span>
+          </div>
+          <span className="material-symbols-outlined text-on-surface-variant text-[18px]">
+            chevron_right
+          </span>
+        </a>
+
+        {onLogout && (
+          <button
+            onClick={onLogout}
+            className="w-full flex items-center justify-between p-3 text-error hover:bg-error-container/20 transition-colors"
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="material-symbols-outlined text-[20px]">logout</span>
+              <span className="text-xs font-semibold">Sign Out</span>
+            </div>
+            <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,566 @@
+"use client";
+
+import React, { useState, useRef, useEffect } from "react";
+import { nativeHaptics } from "@/lib/native";
+import { Guardian } from "@/lib/mock";
+import { contactsApi } from "@/lib/api";
+
+export function BentoHomeScreen({
+  userName = "Ananya",
+  onSosTriggered,
+  onNavigateTab,
+  onOpenFakeCall,
+  onOpenSafeHavens,
+  guardians: initialGuardians,
+}: {
+  userName?: string;
+  onSosTriggered: () => void;
+  onNavigateTab: (tab: "home" | "live-share" | "circle" | "tools" | "tips") => void;
+  onOpenFakeCall: () => void;
+  onOpenSafeHavens: () => void;
+  guardians?: Guardian[];
+}) {
+  const [guardians, setGuardians] = useState<Guardian[]>(initialGuardians || []);
+  const [isLoadingGuardians, setIsLoadingGuardians] = useState<boolean>(!initialGuardians);
+
+  useEffect(() => {
+    if (initialGuardians !== undefined) {
+      setGuardians(initialGuardians);
+      setIsLoadingGuardians(false);
+      return;
+    }
+    let isMounted = true;
+    setIsLoadingGuardians(true);
+    contactsApi.getAll().then((data) => {
+      if (isMounted) {
+        setGuardians(data);
+        setIsLoadingGuardians(false);
+      }
+    }).catch(() => {
+      if (isMounted) {
+        setGuardians([]);
+        setIsLoadingGuardians(false);
+      }
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [initialGuardians]);
+
+  const totalGuardiansCount = guardians.length;
+  const activeGuardiansCount = guardians.filter(
+    (g) => g.status === "available" || g.status === "watching"
+  ).length;
+  const [holding, setHolding] = useState(false);
+  const [progressOffset, setProgressOffset] = useState(276);
+  const [helperText, setHelperText] = useState("Press & hold in distress • Haptic cancel available within 5s");
+  const [isDistress, setIsDistress] = useState(false);
+  const [safeConfirmed, setSafeConfirmed] = useState(false);
+  const [sirenActive, setSirenActive] = useState(false);
+  const [minutesRemaining, setMinutesRemaining] = useState(24);
+
+  const timerRef = useRef<number | null>(null);
+  const startTimestampRef = useRef<number>(0);
+  const DURATION = 1500; // 1.5s
+  const MAX_OFFSET = 276;
+
+  const startHold = (e: React.SyntheticEvent) => {
+    e.preventDefault();
+    setHolding(true);
+    setIsDistress(true);
+    setHelperText("Keep holding! Triggering emergency alert...");
+    startTimestampRef.current = performance.now();
+    nativeHaptics.light();
+
+    const update = () => {
+      const elapsed = performance.now() - startTimestampRef.current;
+      const ratio = Math.min(elapsed / DURATION, 1);
+      const current = MAX_OFFSET - MAX_OFFSET * ratio;
+      setProgressOffset(current);
+
+      if (ratio < 1) {
+        timerRef.current = requestAnimationFrame(update);
+      } else {
+        // Complete!
+        setProgressOffset(0);
+        setHolding(false);
+        setHelperText("SOS Dispatched to Guardians and 112!");
+        nativeHaptics.heavy();
+        onSosTriggered();
+      }
+    };
+    timerRef.current = requestAnimationFrame(update);
+  };
+
+  const cancelHold = () => {
+    if (timerRef.current) cancelAnimationFrame(timerRef.current);
+    setHolding(false);
+    setIsDistress(false);
+    setProgressOffset(MAX_OFFSET);
+    setHelperText("Press & hold in distress • Haptic cancel available within 5s");
+  };
+
+  const handleSafeCheckIn = () => {
+    setSafeConfirmed(true);
+    nativeHaptics.medium();
+    setTimeout(() => {
+      setSafeConfirmed(false);
+    }, 2500);
+  };
+
+  const handleTestSiren = () => {
+    setSirenActive(true);
+    nativeHaptics.heavy();
+    setTimeout(() => {
+      setSirenActive(false);
+    }, 1500);
+  };
+
+  return (
+    <div className="flex flex-col w-full px-4 py-3 space-y-4">
+      {/* Floating Gentle Welcome & Assurance Banner */}
+      <div className="flex items-center justify-between bg-surface-container-lowest/80 dark:bg-[#1E1329]/80 backdrop-blur-md rounded-xl p-3 px-4 shadow-sm border border-primary/10">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="relative w-10 h-10 rounded-full bg-surface-container-high dark:bg-surface-container flex items-center justify-center flex-shrink-0">
+            <span className="material-symbols-outlined text-primary dark:text-primary-fixed text-[22px]">
+              health_and_safety
+            </span>
+            <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 rounded-full ring-2 ring-surface-container-lowest" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold text-secondary uppercase tracking-wider">
+              Active Shield
+            </p>
+            <h2 className="text-base font-bold text-on-surface truncate">
+              Good evening, {userName}
+            </h2>
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 bg-surface-container-low dark:bg-surface-container px-3 py-1 rounded-full">
+          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="text-xs text-primary dark:text-primary-fixed font-bold">Encrypted</span>
+        </div>
+      </div>
+
+      {/* BENTO ITEM 1: Safe Shield Master Tile (Full Width) */}
+      <div className="relative overflow-hidden rounded-2xl bg-surface-container-lowest/90 dark:bg-[#1E1329]/90 backdrop-blur-xl p-5 shadow-glass border border-primary/10">
+        {/* Ambient organic gradient glow */}
+        <div className="absolute -top-12 -right-12 w-48 h-48 bg-secondary-fixed/40 dark:bg-secondary/20 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-16 -left-12 w-44 h-44 bg-surface-container-high/60 dark:bg-primary/20 rounded-full blur-2xl pointer-events-none" />
+
+        <div className="relative flex flex-col items-center text-center">
+          {/* Pulsing Safety Halo Visual */}
+          <div className="relative flex items-center justify-center mb-3">
+            <svg className="w-32 h-32" fill="none" viewBox="0 0 140 140">
+              <circle
+                className="stroke-primary-fixed-dim/40 dark:stroke-primary-fixed/20"
+                cx="70"
+                cy="70"
+                r="64"
+                strokeDasharray="4 6"
+                strokeWidth="2"
+              />
+              <circle
+                className="stroke-secondary-fixed dark:stroke-secondary/40 fill-surface-container-low/60 dark:fill-surface-container/20"
+                cx="70"
+                cy="70"
+                r="54"
+                strokeWidth="2"
+              />
+              <circle className="fill-surface-container-high dark:fill-surface-container" cx="70" cy="70" r="42" />
+            </svg>
+            {/* Safe Shield Icon Center */}
+            <div className="absolute flex flex-col items-center justify-center">
+              <span
+                className="material-symbols-outlined text-primary dark:text-primary-fixed text-[38px]"
+                style={{ fontVariationSettings: "'FILL' 1" }}
+              >
+                verified_user
+              </span>
+              <span className="text-[10px] font-bold text-primary dark:text-primary-fixed mt-0.5 tracking-wider">
+                PROTECTED
+              </span>
+            </div>
+          </div>
+
+          <h1 className="text-xl font-bold text-on-surface">All Systems Secure</h1>
+          <p className="text-xs text-on-surface-variant max-w-xs mt-1">
+            Guard Mode: High Sensitivity • GPS: Accurate (3m) • Battery 84%
+          </p>
+
+          {/* Telemetry Status Pills */}
+          <div className="flex flex-wrap items-center justify-center gap-1.5 mt-3">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container dark:bg-surface-container-high text-on-surface-variant text-xs font-semibold">
+              <span className="material-symbols-outlined text-[15px] text-emerald-600">gps_fixed</span>
+              GPS Locked
+            </span>
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container dark:bg-surface-container-high text-on-surface-variant text-xs font-semibold">
+              <span className="material-symbols-outlined text-[15px] text-primary dark:text-primary-fixed">mic</span>
+              Discrete Audio On
+            </span>
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container dark:bg-surface-container-high text-on-surface-variant text-xs font-semibold">
+              <span className="material-symbols-outlined text-[15px] text-secondary">wifi_tethering</span>
+              Fall Detect Active
+            </span>
+          </div>
+
+          {/* Tactile SOS Emergency Trigger */}
+          <div className="w-full mt-4 pt-3 flex flex-col items-center bg-surface-container-low/70 dark:bg-surface-container/50 rounded-xl p-4 border border-primary/5">
+            <div className="flex items-center justify-between w-full mb-2 px-1">
+              <span className="text-xs text-on-surface-variant font-semibold">Immediate Dispatch</span>
+              <span className="text-[11px] text-tertiary-container dark:text-tertiary-fixed font-bold flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-tertiary animate-ping" /> 112 &amp; Contacts Armed
+              </span>
+            </div>
+
+            {/* Circular Hold Button with Dynamic Progress SVG */}
+            <div className="relative flex items-center justify-center my-2">
+              <svg className="w-28 h-28 transform -rotate-90 pointer-events-none" viewBox="0 0 100 100">
+                <circle
+                  className="stroke-surface-container-high dark:stroke-surface-container"
+                  cx="50"
+                  cy="50"
+                  fill="transparent"
+                  r="44"
+                  strokeWidth="6"
+                />
+                <circle
+                  className="stroke-tertiary-container dark:stroke-tertiary"
+                  cx="50"
+                  cy="50"
+                  fill="transparent"
+                  r="44"
+                  strokeDasharray="276"
+                  strokeDashoffset={progressOffset}
+                  strokeLinecap="round"
+                  strokeWidth="6"
+                  style={{ transition: "stroke-dashoffset 0.05s linear" }}
+                />
+              </svg>
+
+              {/* Interactive Button Core */}
+              <button
+                aria-label="Hold for 1.5 seconds to trigger SOS"
+                onMouseDown={startHold}
+                onMouseUp={cancelHold}
+                onMouseLeave={cancelHold}
+                onTouchStart={startHold}
+                onTouchEnd={cancelHold}
+                className={`absolute w-20 h-20 rounded-full bg-gradient-to-br from-tertiary-container to-primary text-white flex flex-col items-center justify-center shadow-lg transition-transform select-none touch-none ${
+                  holding ? "scale-95 shadow-sos" : "hover:scale-105"
+                }`}
+              >
+                <span className="material-symbols-outlined text-[26px]">sos</span>
+                <span className="text-[10px] font-bold tracking-tight">HOLD 1.5s</span>
+              </button>
+            </div>
+
+            <p
+              className={`text-xs mt-2 text-center transition-colors ${
+                isDistress ? "text-tertiary font-bold animate-pulse" : "text-on-surface-variant"
+              }`}
+            >
+              {helperText}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* BENTO ROW 2: Live Location & Safety Check-In Timer */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {/* Card A: Live Location Sharing */}
+        <div className="rounded-xl bg-surface-container-lowest/85 dark:bg-[#1E1329]/85 backdrop-blur-lg p-4 flex flex-col justify-between shadow-sm border border-primary/10">
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+                <span className="text-[10px] text-primary dark:text-primary-fixed font-bold uppercase tracking-wider">
+                  Live Path
+                </span>
+              </div>
+              <span className="text-[10px] text-secondary bg-secondary-fixed/50 dark:bg-secondary-container/30 px-2 py-0.5 rounded-full font-semibold">
+                3 Viewing
+              </span>
+            </div>
+            <h3 className="text-sm font-bold text-on-surface">Location Beacon</h3>
+            <p className="text-xs text-on-surface-variant flex items-center gap-1 mt-0.5">
+              <span className="material-symbols-outlined text-[15px] text-primary dark:text-primary-fixed">
+                near_me
+              </span>
+              Connaught Place, Inner Circle
+            </p>
+          </div>
+
+          {/* Location View Map Thumbnail */}
+          <div
+            onClick={() => onNavigateTab("live-share")}
+            className="w-full h-28 my-3 rounded-lg relative overflow-hidden bg-cover bg-center flex items-center justify-center shadow-inner cursor-pointer group"
+            style={{
+              backgroundImage:
+                "url('https://images.unsplash.com/photo-1524661135-423995f22d0b?auto=format&fit=crop&w=600&q=80')",
+            }}
+          >
+            <div className="absolute inset-0 bg-primary/20 group-hover:bg-primary/10 transition-colors" />
+            <div className="relative bg-surface-container-lowest/90 dark:bg-[#1E1329]/90 backdrop-blur-md px-3 py-1.5 rounded-full shadow-md flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+              <span className="text-[11px] text-primary dark:text-primary-fixed font-bold">
+                Speed: 4 km/h (Walking)
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between pt-1">
+            <span className="text-xs text-on-surface-variant">
+              {guardians.length === 0
+                ? "No guardians configured"
+                : guardians.length === 1
+                ? "Shared with 1 Guardian"
+                : `Shared with ${guardians.length} Guardians`}
+            </span>
+            <button
+              onClick={() => onNavigateTab("live-share")}
+              className="text-xs font-bold text-primary dark:text-primary-fixed hover:underline p-1"
+            >
+              Manage →
+            </button>
+          </div>
+        </div>
+
+        {/* Card B: Safety Check-in Countdown */}
+        <div className="rounded-xl bg-surface-container-lowest/85 dark:bg-[#1E1329]/85 backdrop-blur-lg p-4 flex flex-col justify-between shadow-sm border border-primary/10">
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[10px] text-secondary font-bold uppercase tracking-wider">
+                Smart Escort
+              </span>
+              <span className="text-[10px] text-emerald-700 bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 px-2 py-0.5 rounded-full font-semibold">
+                On Schedule
+              </span>
+            </div>
+            <h3 className="text-sm font-bold text-on-surface">Arrival Timer</h3>
+            <p className="text-xs text-on-surface-variant mt-0.5">Arriving Home (Green Park)</p>
+          </div>
+
+          <div className="my-3 bg-surface-container-low dark:bg-surface-container rounded-lg p-3 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-full bg-primary-fixed dark:bg-primary-container flex items-center justify-center text-primary dark:text-primary-fixed font-bold text-base">
+                {minutesRemaining}
+              </div>
+              <div>
+                <p className="text-[10px] text-on-surface-variant uppercase font-semibold">
+                  Time Remaining
+                </p>
+                <p className="text-xs font-bold text-on-surface">{minutesRemaining} mins Left</p>
+              </div>
+            </div>
+            <button
+              onClick={() => setMinutesRemaining((prev) => prev + 15)}
+              className="px-3 py-1.5 rounded-full bg-surface-container-highest text-primary dark:text-primary-fixed text-xs font-bold active:scale-95 transition-transform"
+            >
+              +15m
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              onClick={handleSafeCheckIn}
+              className={`flex-1 min-h-[44px] rounded-full font-bold text-xs flex items-center justify-center gap-1 shadow-sm transition-all ${
+                safeConfirmed
+                  ? "bg-emerald-600 text-white"
+                  : "bg-primary text-white hover:bg-primary-container"
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px]">
+                {safeConfirmed ? "done_all" : "task_alt"}
+              </span>
+              {safeConfirmed ? "Confirmed Safe!" : "I'm Safe"}
+            </button>
+            <button
+              onClick={() => onNavigateTab("tools")}
+              aria-label="Escort Options"
+              className="w-11 h-11 rounded-full bg-surface-container flex items-center justify-center text-on-surface hover:bg-surface-container-high transition-colors"
+            >
+              <span className="material-symbols-outlined text-[20px]">tune</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* BENTO ROW 3: Trusted Circle / Guardians Live Status */}
+      <div className="rounded-xl bg-surface-container-lowest/90 dark:bg-[#1E1329]/90 backdrop-blur-xl p-4 shadow-sm border border-primary/10">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <span className="material-symbols-outlined text-primary dark:text-primary-fixed text-[20px]">
+              diversity_1
+            </span>
+            <h3 className="text-sm font-bold text-on-surface">My Guardians</h3>
+            <span className="text-[10px] bg-surface-container-high dark:bg-surface-container text-primary dark:text-primary-fixed px-2 py-0.5 rounded-full font-bold">
+              {isLoadingGuardians
+                ? "Syncing..."
+                : `${totalGuardiansCount} Total · ${activeGuardiansCount} Active`}
+            </span>
+          </div>
+          <button
+            onClick={() => onNavigateTab("circle")}
+            className="text-xs text-secondary font-bold flex items-center gap-0.5 hover:underline"
+          >
+            Circle Feed <span className="material-symbols-outlined text-[16px]">chevron_right</span>
+          </button>
+        </div>
+
+        {/* Guardian Avatars Horizontal Row / Clean Empty & Loading States */}
+        {isLoadingGuardians ? (
+          <div className="grid grid-cols-4 gap-2 pt-1 animate-pulse">
+            {[1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="flex flex-col items-center text-center p-2 rounded-lg bg-surface-container-low/40 dark:bg-surface-container/20 space-y-1.5"
+              >
+                <div className="w-11 h-11 rounded-full bg-surface-container-high/60 dark:bg-surface-container/40" />
+                <div className="w-12 h-2.5 rounded bg-surface-container-high/60 dark:bg-surface-container/40" />
+                <div className="w-8 h-2 rounded bg-surface-container-high/40 dark:bg-surface-container/30" />
+              </div>
+            ))}
+          </div>
+        ) : guardians.length === 0 ? (
+          <div
+            onClick={() => onNavigateTab("circle")}
+            className="flex flex-col sm:flex-row items-center justify-between p-3.5 rounded-xl bg-surface-container-low/50 dark:bg-surface-container/30 border border-dashed border-primary/20 hover:border-primary/40 transition-colors cursor-pointer text-center sm:text-left gap-2.5"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-primary/10 dark:bg-primary-container/40 flex items-center justify-center text-primary dark:text-primary-fixed flex-shrink-0">
+                <span className="material-symbols-outlined text-[20px]">person_add</span>
+              </div>
+              <div>
+                <p className="text-xs font-bold text-on-surface">No Guardians Added Yet</p>
+                <p className="text-[11px] text-on-surface-variant">Add trusted contacts to receive emergency SOS alerts</p>
+              </div>
+            </div>
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onNavigateTab("circle");
+              }}
+              className="px-3 py-1.5 rounded-full bg-primary text-white text-xs font-bold shadow-xs hover:bg-primary/90 transition-colors flex-shrink-0"
+            >
+              Add Contacts
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-4 gap-2 pt-1">
+            {guardians.slice(0, 4).map((g) => {
+              const isActive = g.status === "available" || g.status === "watching";
+              return (
+                <div
+                  key={g.id}
+                  onClick={() => onNavigateTab("circle")}
+                  className="flex flex-col items-center text-center p-2 rounded-lg bg-surface-container-low/60 dark:bg-surface-container/30 hover:bg-surface-container-low transition-colors cursor-pointer"
+                >
+                  <div className="relative mb-1">
+                    <img
+                      src={g.avatar}
+                      alt={g.name}
+                      className="w-11 h-11 rounded-full object-cover ring-2 ring-surface-container-lowest"
+                    />
+                    <span
+                      className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-surface-container-lowest ${
+                        isActive ? "bg-emerald-500" : "bg-zinc-400"
+                      }`}
+                    />
+                  </div>
+                  <p className="text-xs font-bold text-on-surface truncate w-full">{g.name}</p>
+                  <p className="text-[10px] text-on-surface-variant truncate w-full">{g.statusText}</p>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* BENTO ROW 4: Quick Assist Tools (3 Utility Cards) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        {/* Tool 1: Safe Havens Near You */}
+        <div className="rounded-xl bg-surface-container-lowest/85 dark:bg-[#1E1329]/85 backdrop-blur-md p-4 flex flex-col justify-between shadow-sm border border-primary/10">
+          <div>
+            <div className="w-9 h-9 rounded-full bg-surface-container-high dark:bg-surface-container flex items-center justify-center text-primary dark:text-primary-fixed mb-2">
+              <span className="material-symbols-outlined text-[20px]">local_pharmacy</span>
+            </div>
+            <h4 className="text-sm font-bold text-on-surface">Safe Havens</h4>
+            <p className="text-xs text-on-surface-variant mt-1">
+              2 verified women-friendly pharmacies &amp; 24/7 cafes within 300m.
+            </p>
+          </div>
+          <button
+            onClick={onOpenSafeHavens}
+            className="mt-3 w-full py-2 px-3 rounded-full bg-surface-container dark:bg-surface-container-high text-primary dark:text-primary-fixed text-xs font-bold flex items-center justify-center gap-1 hover:bg-surface-container-highest transition-colors"
+          >
+            <span className="material-symbols-outlined text-[16px]">directions</span>
+            Locate Nearest (140m)
+          </button>
+        </div>
+
+        {/* Tool 2: Fake Call Generator */}
+        <div className="rounded-xl bg-surface-container-lowest/85 dark:bg-[#1E1329]/85 backdrop-blur-md p-4 flex flex-col justify-between shadow-sm border border-primary/10">
+          <div>
+            <div className="w-9 h-9 rounded-full bg-secondary-container/40 flex items-center justify-center text-secondary mb-2">
+              <span className="material-symbols-outlined text-[20px]">call</span>
+            </div>
+            <h4 className="text-sm font-bold text-on-surface">Fake Call Tool</h4>
+            <p className="text-xs text-on-surface-variant mt-1">
+              Simulate an urgent call from &quot;Office Boss&quot; or &quot;Dad&quot; to safely exit situations.
+            </p>
+          </div>
+          <button
+            onClick={onOpenFakeCall}
+            className="mt-3 w-full py-2 px-3 rounded-full bg-secondary text-white text-xs font-bold flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-transform"
+          >
+            <span className="material-symbols-outlined text-[16px]">ring_volume</span>
+            Trigger in 5s
+          </button>
+        </div>
+
+        {/* Tool 3: Discrete Siren / Strobe */}
+        <div className="rounded-xl bg-surface-container-lowest/85 dark:bg-[#1E1329]/85 backdrop-blur-md p-4 flex flex-col justify-between shadow-sm border border-primary/10">
+          <div>
+            <div className="w-9 h-9 rounded-full bg-error-container flex items-center justify-center text-error mb-2">
+              <span className="material-symbols-outlined text-[20px]">campaign</span>
+            </div>
+            <h4 className="text-sm font-bold text-on-surface">Audible Deterrent</h4>
+            <p className="text-xs text-on-surface-variant mt-1">
+              110dB high-frequency beacon paired with rapid strobe flashlight.
+            </p>
+          </div>
+          <button
+            onClick={handleTestSiren}
+            className={`mt-3 w-full py-2 px-3 rounded-full text-xs font-bold flex items-center justify-center gap-1 transition-all ${
+              sirenActive
+                ? "bg-error-container text-error animate-bounce"
+                : "bg-surface-container-high text-on-surface hover:bg-surface-dim"
+            }`}
+          >
+            <span className="material-symbols-outlined text-[18px]">
+              {sirenActive ? "warning" : "volume_up"}
+            </span>
+            {sirenActive ? "Siren Sounding..." : "Test Siren (0.5s)"}
+          </button>
+        </div>
+      </div>
+
+      {/* Persistent Emergency Incident Strip Preview (Resting / Armed State) */}
+      <div className="rounded-xl bg-primary-container text-white p-3.5 flex items-center justify-between shadow-md">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-full bg-primary flex items-center justify-center text-white flex-shrink-0">
+            <span className="material-symbols-outlined text-[20px]">security</span>
+          </div>
+          <div>
+            <p className="text-xs font-bold">SaathSure Rapid Response Armed</p>
+            <p className="text-[11px] text-on-primary-container/90">
+              Local Police Station: 1.4km • Nearest Patrol Unit: 4 mins away
+            </p>
+          </div>
+        </div>
+        <span className="material-symbols-outlined text-white text-[22px]">verified</span>
+      </div>
+    </div>
+  );
+}

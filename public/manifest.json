@@ -1,0 +1,49 @@
+{
+  "name": "SaathSure",
+  "short_name": "SaathSure",
+  "description": "Your safety, always with you. Real-time emergency detection, instant SOS, safe circle alerts, and encrypted evidence vault.",
+  "start_url": "/",
+  "id": "/",
+  "display": "standalone",
+  "background_color": "#F3EAFB",
+  "theme_color": "#5B2A86",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "categories": ["safety", "lifestyle", "utilities"],
+  "shortcuts": [
+    {
+      "name": "Trigger SOS",
+      "url": "/?action=sos",
+      "description": "Instant SOS emergency broadcast"
+    },
+    {
+      "name": "Live Map & Safe Spots",
+      "url": "/?tab=map",
+      "description": "View live safe spots and GPS telemetry"
+    },
+    {
+      "name": "Safety Tools",
+      "url": "/?tab=tools",
+      "description": "Fake Call, Whistle & Panic Buttons"
+    }
+  ]
+}
