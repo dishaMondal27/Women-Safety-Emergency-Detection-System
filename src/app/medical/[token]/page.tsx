@@ -20,27 +20,15 @@ export default function MedicalIdPublicPage({ params }: { params: { token: strin
 
   useEffect(() => {
     const token = params.token;
-    if (token === "demo") {
-      setData({
-        name: "Ananya Sharma",
-        bloodGroup: "O+ Positive",
-        allergies: ["Penicillin", "Peanuts (Mild)"],
-        medications: ["Asthma Inhaler (PRN)"],
-        emergencyNotes: "Carries emergency rescue inhaler in outer bag pocket. Asthmatic trigger in dense smoke.",
-        primaryContact: {
-          name: "Priya Sharma",
-          phone: "+91 98765 12345",
-          relation: "Sister",
-        },
-        expiresAt: new Date(Date.now() + 86400000).toISOString(),
-      });
+    if (!token) {
+      setExpired(true);
       setLoading(false);
       return;
     }
 
     fetch(`/api/medical/token?token=${encodeURIComponent(token)}`)
       .then((res) => {
-        if (res.status === 410 || res.status === 404) {
+        if (!res.ok) {
           setExpired(true);
           setData(null);
           return null;
@@ -53,23 +41,12 @@ export default function MedicalIdPublicPage({ params }: { params: { token: strin
           setData(json.data);
         } else {
           setExpired(true);
+          setData(null);
         }
       })
       .catch(() => {
-        // Fallback demo for standalone preview
-        setData({
-          name: "Ananya Sharma",
-          bloodGroup: "O+ Positive",
-          allergies: ["Penicillin", "Peanuts (Mild)"],
-          medications: ["Asthma Inhaler (PRN)"],
-          emergencyNotes: "Carries emergency rescue inhaler in outer bag pocket. Asthmatic trigger in dense smoke.",
-          primaryContact: {
-            name: "Priya Sharma",
-            phone: "+91 98765 12345",
-            relation: "Sister",
-          },
-          expiresAt: new Date(Date.now() + 86400000).toISOString(),
-        });
+        setExpired(true);
+        setData(null);
       })
       .finally(() => {
         setLoading(false);

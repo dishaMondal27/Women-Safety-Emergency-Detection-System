@@ -88,7 +88,7 @@ export function BatteryOptimizationModal({ isOpen, onClose }: BatteryOptimizatio
               1. Battery Saver Exemption
             </span>
             <p className="text-[11px] text-[#73648B] dark:text-[#A798C0]">
-              Settings → Apps → SaathSure → Battery Usage → Select <strong>"Unrestricted"</strong> or <strong>"No restrictions"</strong>.
+              Settings → Apps → SaathSure → Battery Usage → Select <strong>&quot;Unrestricted&quot;</strong> or <strong>&quot;No restrictions&quot;</strong>.
             </p>
           </div>
 
@@ -109,7 +109,7 @@ export function BatteryOptimizationModal({ isOpen, onClose }: BatteryOptimizatio
                 2. Exclude from Sleeping Apps
               </span>
               <p className="text-[11px] text-[#73648B] dark:text-[#A798C0]">
-                Settings → Device Care → Battery → Background usage limits → Add SaathSure to <strong>"Never sleeping apps"</strong>.
+                Settings → Device Care → Battery → Background usage limits → Add SaathSure to <strong>&quot;Never sleeping apps&quot;</strong>.
               </p>
             </div>
           )}
@@ -119,7 +119,7 @@ export function BatteryOptimizationModal({ isOpen, onClose }: BatteryOptimizatio
               3. Lock in Recent Apps
             </span>
             <p className="text-[11px] text-[#73648B] dark:text-[#A798C0]">
-              Open App Switcher (Recent Apps) → Tap the SaathSure icon → Tap <strong>"Lock this app"</strong>.
+              Open App Switcher (Recent Apps) → Tap the SaathSure icon → Tap <strong>&quot;Lock this app&quot;</strong>.
             </p>
           </div>
         </div>
@@ -138,7 +138,7 @@ export function BatteryOptimizationModal({ isOpen, onClose }: BatteryOptimizatio
             onClick={onClose}
             className="w-full py-2.5 rounded-2xl bg-transparent text-[#73648B] dark:text-[#A798C0] font-bold text-xs hover:bg-[#F3EAFB] transition"
           >
-            I've Completed Setup
+            I&apos;ve Completed Setup
           </button>
         </div>
       </div>

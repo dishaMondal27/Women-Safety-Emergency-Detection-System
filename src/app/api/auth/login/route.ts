@@ -14,6 +14,8 @@ import { rateLimit, getClientIp } from "@/lib/rateLimit";
 export const runtime = "nodejs";
 
 const GENERIC_AUTH_ERROR = "Invalid email or password";
+// Standard cost-10 bcrypt dummy hash to mitigate timing attacks without burning 700ms+ of single-thread CPU
+const DUMMY_HASH_COST_10 = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
 
 export async function POST(req: NextRequest) {
   try {
@@ -42,23 +44,63 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const normalizedEmail = parseResult.data.email.trim().toLowerCase();
+    const rawId = parseResult.data.email.trim();
+    const normalizedEmail = rawId.toLowerCase();
+    const digitsOnly = rawId.replace(/\D/g, "");
     const { password } = parseResult.data;
 
     let user: any = null;
 
+    // Fast indexed user lookup with timeout protection against database latency
+    const isEmail = rawId.includes("@");
+    const dbLookup = isEmail
+      ? prisma.user.findUnique({
+          where: { email: normalizedEmail },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            passwordHash: true,
+            phone: true,
+            medicalId: true,
+            batteryThreshold: true,
+            createdAt: true,
+          },
+        })
+      : prisma.user.findFirst({
+          where: {
+            OR: [
+              { phone: rawId },
+              { phone: digitsOnly },
+              { email: `${digitsOnly}@saathsure.app` },
+            ],
+          },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            passwordHash: true,
+            phone: true,
+            medicalId: true,
+            batteryThreshold: true,
+            createdAt: true,
+          },
+        });
+
+    // 3.5s timeout prevents hanging on connection latency
+    const dbTimeout = new Promise<null>((_, reject) =>
+      setTimeout(() => reject(new Error("DB_TIMEOUT")), 3500)
+    );
+
     try {
-      user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+      user = await Promise.race([dbLookup, dbTimeout]);
     } catch {
       user = memoryUsers.get(normalizedEmail);
     }
 
     if (!user) {
-      // Dummy compare to resist timing attacks
-      await bcrypt.compare(
-        "dummy-password",
-        "$2a$12$e80yq7.o4ZfS7p44w8M19.hX0mFm8jE981m0h8z2b2QZlF3E4G1/u"
-      );
+      // Standard cost 10 dummy compare to resist timing attacks (~160ms vs 700ms)
+      await bcrypt.compare("dummy-password", DUMMY_HASH_COST_10);
       return NextResponse.json(
         {
           success: false,
@@ -85,23 +127,30 @@ export async function POST(req: NextRequest) {
     const tokenHash = hashToken(refreshToken);
     const expiresAt = new Date(Date.now() + REFRESH_TOKEN_EXPIRY_DAYS * 24 * 60 * 60 * 1000);
 
-    try {
-      await prisma.refreshToken.create({
-        data: {
+    // Save refresh token asynchronously / with timeout so login response is not delayed by an extra roundtrip
+    const persistToken = async () => {
+      try {
+        await Promise.race([
+          prisma.refreshToken.create({
+            data: {
+              userId: user.id,
+              tokenHash,
+              expiresAt,
+            },
+          }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("RT_TIMEOUT")), 2500)),
+        ]);
+      } catch {
+        memoryRefreshTokens.set(tokenHash, {
+          id: "rt-" + Date.now(),
           userId: user.id,
           tokenHash,
           expiresAt,
-        },
-      });
-    } catch {
-      memoryRefreshTokens.set(tokenHash, {
-        id: "rt-" + Date.now(),
-        userId: user.id,
-        tokenHash,
-        expiresAt,
-        revoked: false,
-      });
-    }
+          revoked: false,
+        });
+      }
+    };
+    persistToken().catch(() => {});
 
     const response = NextResponse.json({
       success: true,

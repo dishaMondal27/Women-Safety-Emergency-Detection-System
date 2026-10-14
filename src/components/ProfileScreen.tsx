@@ -5,10 +5,11 @@ import { useTheme } from "./ThemeProvider";
 import { nativeHaptics } from "@/lib/native";
 
 export function ProfileScreen({
-  userName = "Disha Sharma",
-  userEmail = "disha@saathsure.app",
+  userName,
+  userEmail,
   userPhone,
   userAvatar,
+  isLoading = false,
   onEditProfile,
   onLogout,
 }: {
@@ -16,6 +17,7 @@ export function ProfileScreen({
   userEmail?: string;
   userPhone?: string | null;
   userAvatar?: string;
+  isLoading?: boolean;
   onEditProfile?: () => void;
   onLogout?: () => void;
 }) {
@@ -30,18 +32,35 @@ export function ProfileScreen({
       <div className="bg-surface-container-low dark:bg-surface-container/60 rounded-2xl p-5 shadow-sm border border-primary/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-4 min-w-0">
           <div className="relative flex-shrink-0">
-            <img
-              src={userAvatar || "/brand/hero-avatar.png"}
-              alt={userName}
-              className="w-16 h-16 rounded-full object-cover ring-4 ring-primary/20"
-            />
+            {isLoading ? (
+              <div className="w-16 h-16 rounded-full bg-surface-container-high dark:bg-surface-container animate-pulse ring-4 ring-primary/20" />
+            ) : userAvatar ? (
+              <img
+                src={userAvatar}
+                alt={userName || "Profile"}
+                className="w-16 h-16 rounded-full object-cover ring-4 ring-primary/20"
+              />
+            ) : (
+              <div className="w-16 h-16 rounded-full bg-primary/10 dark:bg-primary-container/40 flex items-center justify-center text-primary dark:text-primary-fixed ring-4 ring-primary/20">
+                <span className="material-symbols-outlined text-[32px]">person</span>
+              </div>
+            )}
             <span className="absolute bottom-0 right-0 w-4 h-4 bg-emerald-500 rounded-full ring-2 ring-surface-container-lowest" />
           </div>
           <div className="min-w-0">
-            <h1 className="text-lg font-bold text-on-surface truncate">{userName}</h1>
-            <p className="text-xs text-on-surface-variant truncate">{userEmail}</p>
-            {userPhone && (
-              <p className="text-[11px] text-secondary font-medium truncate mt-0.5">{userPhone}</p>
+            {isLoading || !userName ? (
+              <div className="space-y-1.5 py-1">
+                <div className="h-5 w-32 bg-surface-container-high dark:bg-surface-container rounded-md animate-pulse" />
+                <div className="h-3.5 w-44 bg-surface-container-high dark:bg-surface-container rounded-md animate-pulse" />
+              </div>
+            ) : (
+              <>
+                <h1 className="text-lg font-bold text-on-surface truncate">{userName}</h1>
+                <p className="text-xs text-on-surface-variant truncate">{userEmail}</p>
+                {userPhone && (
+                  <p className="text-[11px] text-secondary font-medium truncate mt-0.5">{userPhone}</p>
+                )}
+              </>
             )}
             <div className="inline-flex items-center gap-1 mt-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Medical ID Active
@@ -181,7 +200,7 @@ export function ProfileScreen({
       {/* Quick Navigation Links */}
       <div className="bg-surface-container-lowest dark:bg-[#1E1329] rounded-xl p-2 shadow-sm border border-primary/10 divide-y divide-primary/10">
         <a
-          href="/medical/demo"
+          href="/medical"
           className="flex items-center justify-between p-3 hover:bg-surface-container-low transition-colors"
         >
           <div className="flex items-center gap-2.5">

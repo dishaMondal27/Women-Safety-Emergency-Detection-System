@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
 import { nativeHaptics } from "@/lib/native";
 import { FirstRunDisclaimerModal } from "@/components/FirstRunDisclaimerModal";
+import { Loader2 } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -17,9 +18,16 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [showDisclaimer, setShowDisclaimer] = useState(false);
+  const isSubmittingRef = useRef(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    // Prevent double submission synchronously at event level
+    if (isSubmittingRef.current || submitting || authLoading) {
+      return;
+    }
+
     setError(null);
     nativeHaptics.medium();
 
@@ -32,30 +40,40 @@ export default function LoginPage() {
       return;
     }
 
+    isSubmittingRef.current = true;
     setSubmitting(true);
-    const trimmedId = identifier.trim();
-    const isEmail = trimmedId.includes("@");
-    const normalizedEmail = isEmail
-      ? trimmedId.toLowerCase()
-      : `${trimmedId.replace(/\D/g, "")}@saathsure.app`;
-    const res = await signIn({
-      email: normalizedEmail,
-      phone: trimmedId,
-      password,
-    });
 
-    setSubmitting(false);
+    try {
+      const trimmedId = identifier.trim();
+      const isEmail = trimmedId.includes("@");
+      const normalizedEmail = isEmail
+        ? trimmedId.toLowerCase()
+        : `${trimmedId.replace(/\D/g, "")}@saathsure.app`;
 
-    if (res.success) {
-      // Check if disclaimer was already seen
-      const hasSeenDisclaimer = typeof document !== "undefined" && document.cookie.includes("saathsure_disclaimer_accepted=true");
-      if (!hasSeenDisclaimer) {
-        setShowDisclaimer(true);
+      const res = await signIn({
+        email: normalizedEmail,
+        phone: trimmedId,
+        password,
+      });
+
+      if (res.success) {
+        // Check if disclaimer was already seen
+        const hasSeenDisclaimer =
+          typeof document !== "undefined" &&
+          document.cookie.includes("saathsure_disclaimer_accepted=true");
+        if (!hasSeenDisclaimer) {
+          setShowDisclaimer(true);
+        } else {
+          router.replace("/home");
+        }
       } else {
-        router.replace("/home");
+        setError(res.error || "Invalid phone/email or password");
       }
-    } else {
-      setError(res.error || "Invalid phone/email or password");
+    } catch {
+      setError("An unexpected error occurred during login. Please try again.");
+    } finally {
+      setSubmitting(false);
+      isSubmittingRef.current = false;
     }
   };
 
@@ -106,10 +124,11 @@ export default function LoginPage() {
                 type="text"
                 id="login-identifier"
                 required
+                disabled={submitting || authLoading}
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 placeholder="ananya@saathsure.app or +91 9876543210"
-                className="w-full h-12 rounded-xl bg-surface-container-low dark:bg-surface-container border border-outline-variant/40 pl-11 pr-4 text-sm text-on-surface focus:outline-none focus:border-primary-container"
+                className="w-full h-12 rounded-xl bg-surface-container-low dark:bg-surface-container border border-outline-variant/40 pl-11 pr-4 text-sm text-on-surface focus:outline-none focus:border-primary-container disabled:opacity-60"
               />
             </div>
           </div>
@@ -121,8 +140,9 @@ export default function LoginPage() {
               </label>
               <button
                 type="button"
+                disabled={submitting || authLoading}
                 onClick={() => alert("Password reset link will be sent to your registered contact.")}
-                className="text-[11px] font-semibold text-primary dark:text-primary-fixed hover:underline"
+                className="text-[11px] font-semibold text-primary dark:text-primary-fixed hover:underline disabled:opacity-50"
               >
                 Forgot password?
               </button>
@@ -135,15 +155,17 @@ export default function LoginPage() {
                 type={showPassword ? "text" : "password"}
                 id="login-password"
                 required
+                disabled={submitting || authLoading}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"
-                className="w-full h-12 rounded-xl bg-surface-container-low dark:bg-surface-container border border-outline-variant/40 pl-11 pr-11 text-sm text-on-surface focus:outline-none focus:border-primary-container"
+                className="w-full h-12 rounded-xl bg-surface-container-low dark:bg-surface-container border border-outline-variant/40 pl-11 pr-11 text-sm text-on-surface focus:outline-none focus:border-primary-container disabled:opacity-60"
               />
               <button
                 type="button"
+                disabled={submitting || authLoading}
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface"
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface disabled:opacity-50"
               >
                 <span className="material-symbols-outlined text-[18px]">
                   {showPassword ? "visibility_off" : "visibility"}
@@ -158,8 +180,17 @@ export default function LoginPage() {
             id="login-submit-btn"
             className="w-full h-12 rounded-full bg-primary-container disabled:opacity-50 text-white font-bold text-sm shadow-md active:scale-95 transition-all flex items-center justify-center gap-2 mt-4"
           >
-            <span>{submitting ? "Signing in..." : "Sign In"}</span>
-            <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+            {submitting || authLoading ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin text-white" />
+                <span>Signing in...</span>
+              </>
+            ) : (
+              <>
+                <span>Sign In</span>
+                <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+              </>
+            )}
           </button>
         </form>
 

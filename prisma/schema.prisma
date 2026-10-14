@@ -29,7 +29,9 @@ model User {
   notifications     Notification[]
   deviceTokens      DeviceToken[]
   checkIns          CheckIn[]
+  medicalProfile    MedicalProfile?
 
+  @@index([phone])
   @@map("users")
 }
 
@@ -95,12 +97,14 @@ model ContactResponse {
   @@map("contact_responses")
 }
 
-// Notification model: id, userId, type, payload (Json), readAt, createdAt
+// Notification model: id, userId, type, title, message, readAt, createdAt
 model Notification {
   id        String    @id @default(uuid())
   userId    String
-  type      String    // emergency_alert | fall_detected | checkin_reminder | battery_low | safety_tip
-  payload   Json      // { title, message, eventId, priority, data: ... }
+  type      String    // emergency_alert | fall_detected | checkin_reminder | battery_low | safety_tip | guardian_added | guardian_accepted
+  title     String    @default("")
+  message   String    @default("")
+  payload   Json?     @default("{}") // { eventId, priority, data: ... }
   readAt    DateTime?
   createdAt DateTime  @default(now())
 
@@ -135,7 +139,8 @@ model EmergencyContact {
   phone        String
   priorityTier Int      @default(1) // 1: Primary, 2: Secondary, 3: Extended circle
   relation     String?  // Mom, Dad, Sister, Roommate, Colleague
-  consentStatus String  @default("verified") // pending | verified | declined | opted_out
+  avatarUrl    String?  // Guardian profile photo (Base64 data URL)
+  consentStatus String  @default("pending") // pending | verified | declined | opted_out
   consentToken String?  @unique // token for accept/decline SMS link
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -262,4 +267,25 @@ model CheckIn {
   @@index([dueAt])
   @@map("check_ins")
 }
+
+// MedicalProfile model: linked to User (blood type, allergies, medications, notes, designated emergency contact name, relationship, phone, shareConsent)
+model MedicalProfile {
+  id                       String   @id @default(uuid())
+  userId                   String   @unique
+  bloodType                String?
+  allergies                String?
+  medications              String?
+  notes                    String?
+  emergencyContactName     String?
+  emergencyContactRelation String?
+  emergencyContactPhone    String?
+  shareConsent             Boolean  @default(false)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  user                     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("medical_profiles")
+}
+
 

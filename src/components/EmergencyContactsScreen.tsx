@@ -4,19 +4,25 @@ import React, { useState, useEffect } from "react";
 import { Guardian } from "@/lib/mock";
 import { nativeHaptics } from "@/lib/native";
 import { contactsApi } from "@/lib/api";
+import { EditGuardianModal } from "./EditGuardianModal";
+import { MessageCircle, Copy, Check } from "lucide-react";
 
 export function EmergencyContactsScreen({
   guardians: initialGuardians,
   onAddGuardian,
   onEditGuardian,
+  onDeleteGuardian,
 }: {
   guardians?: Guardian[];
   onAddGuardian: () => void;
   onEditGuardian?: (guardian: Guardian) => void;
+  onDeleteGuardian?: (guardianId: string) => void;
 }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [contactList, setContactList] = useState<Guardian[]>(initialGuardians || []);
   const [isLoadingContacts, setIsLoadingContacts] = useState<boolean>(!initialGuardians);
+  const [editingGuardian, setEditingGuardian] = useState<Guardian | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialGuardians !== undefined) {
@@ -42,16 +48,74 @@ export function EmergencyContactsScreen({
     };
   }, [initialGuardians]);
 
-  const toggleDetails = (id: string) => {
+  const toggleDetails = (id: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
     setExpandedId((prev) => (prev === id ? null : id));
     nativeHaptics.light();
   };
 
-  const togglePermission = async (id: string, field: "autoCallSos" | "silentMic" | "liveGps") => {
+  const togglePermission = async (
+    id: string,
+    field: "autoCallSos" | "silentMic" | "liveGps",
+    e?: React.MouseEvent
+  ) => {
+    e?.stopPropagation();
     setContactList((prev) =>
       prev.map((g) => (g.id === id ? { ...g, [field]: !g[field] } : g))
     );
     nativeHaptics.light();
+  };
+
+  const handleEditGuardian = (guardian: Guardian) => {
+    nativeHaptics.light();
+    setEditingGuardian(guardian);
+  };
+
+  const handleGuardianSaved = (updated: Guardian) => {
+    setContactList((prev) =>
+      prev.map((g) => (g.id === updated.id ? updated : g))
+    );
+    if (onEditGuardian) {
+      onEditGuardian(updated);
+    }
+  };
+
+  const handleGuardianDeleted = (deletedId: string) => {
+    setContactList((prev) => prev.filter((g) => g.id !== deletedId));
+    if (expandedId === deletedId) {
+      setExpandedId(null);
+    }
+    if (onDeleteGuardian) {
+      onDeleteGuardian(deletedId);
+    }
+  };
+
+  const handleWhatsAppInvite = (g: Guardian, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    nativeHaptics.medium();
+    const token = g.consentToken || g.id;
+    const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
+    const inviteUrl = `${origin}/accept/${token}`;
+    const cleanPhone = (g.phone || "").replace(/[^0-9]/g, "");
+    const inviteText = `Hi ${g.name}, I have chosen you as my emergency guardian on SaathSure. You will receive live alerts in an emergency. Tap here to accept or decline: ${inviteUrl}`;
+    const url = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(inviteText)}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
+
+  const handleCopyInvite = async (g: Guardian, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    nativeHaptics.light();
+    const token = g.consentToken || g.id;
+    const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
+    const inviteUrl = `${origin}/accept/${token}`;
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setCopiedId(g.id);
+      setTimeout(() => setCopiedId(null), 2500);
+    } catch {
+      setCopiedId(g.id);
+      setTimeout(() => setCopiedId(null), 2500);
+    }
   };
 
   return (
@@ -68,7 +132,7 @@ export function EmergencyContactsScreen({
               My Trusted Circle ({contactList.length})
             </h1>
             <p className="text-xs text-on-surface-variant">
-              Your emergency alert will be dispatched instantly to these individuals.
+              Your emergency alert will be dispatched instantly to these individuals. Tap any card to edit details or photo.
             </p>
           </div>
           <div className="w-10 h-10 rounded-full bg-surface-container-high dark:bg-surface-container flex items-center justify-center text-primary dark:text-primary-fixed">
@@ -109,7 +173,7 @@ export function EmergencyContactsScreen({
         <span className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
           Priority Emergency Network
         </span>
-        <span className="text-xs text-secondary font-semibold">Priority Ranked</span>
+        <span className="text-xs text-secondary font-semibold">Tap Card to Edit</span>
       </div>
 
       {/* Guardian Cards Stack */}
@@ -146,11 +210,15 @@ export function EmergencyContactsScreen({
         ) : (
           contactList.map((g, index) => {
             const isExpanded = expandedId === g.id;
-            const isAvailable = g.status === "available" || g.status === "watching";
+            const isVerified = g.consentStatus === "verified" || g.status === "available" || g.status === "watching";
+            const isDeclined = g.consentStatus === "declined";
+            const isPending = !isVerified && !isDeclined;
+
             return (
               <div
                 key={g.id}
-                className="bg-surface-container-lowest dark:bg-[#1E1329] rounded-xl p-4 shadow-sm space-y-3 relative overflow-hidden transition-all duration-200 border border-primary/10"
+                onClick={() => handleEditGuardian(g)}
+                className="bg-surface-container-lowest dark:bg-[#1E1329] rounded-xl p-4 shadow-sm space-y-3 relative overflow-hidden transition-all duration-200 border border-primary/10 hover:border-primary/40 cursor-pointer active:scale-[0.99] group"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
@@ -162,13 +230,15 @@ export function EmergencyContactsScreen({
                       />
                       <span
                         className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full ring-2 ring-surface-container-lowest ${
-                          isAvailable ? "bg-emerald-500" : "bg-zinc-400"
+                          isVerified ? "bg-emerald-500" : isDeclined ? "bg-rose-500" : "bg-amber-500"
                         }`}
                       />
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <h2 className="text-base font-bold text-on-surface truncate">{g.name}</h2>
+                        <h2 className="text-base font-bold text-on-surface truncate group-hover:text-primary transition-colors">
+                          {g.name}
+                        </h2>
                         <span className="px-2 py-0.5 rounded-full bg-surface-container-high dark:bg-surface-container text-primary dark:text-primary-fixed text-[11px] font-semibold">
                           {g.relationship}
                         </span>
@@ -178,24 +248,76 @@ export function EmergencyContactsScreen({
                       </p>
                     </div>
                   </div>
-                  <span
-                    className={`px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1 ${
-                      isAvailable
-                        ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
-                        : "bg-surface-container-high text-on-surface-variant"
-                    }`}
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        isAvailable ? "bg-emerald-500" : "bg-zinc-400"
-                      }`}
-                    />{" "}
-                    {isAvailable ? "Available" : "Pending"}
-                  </span>
+                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                    {isVerified ? (
+                      <span className="px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                        Verified
+                      </span>
+                    ) : isDeclined ? (
+                      <span className="px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300">
+                        <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                        Declined
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-900/40">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                        Pending
+                      </span>
+                    )}
+                    <span className="w-7 h-7 rounded-full bg-surface-container-low dark:bg-surface-container/60 flex items-center justify-center text-primary dark:text-primary-fixed opacity-60 group-hover:opacity-100 transition-opacity">
+                      <span className="material-symbols-outlined text-[16px]">edit</span>
+                    </span>
+                  </div>
                 </div>
 
+                {/* Delivery Action Bar for Pending/Declined Guardians */}
+                {(isPending || isDeclined) && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-amber-50/70 dark:bg-amber-950/30 p-2.5 rounded-xl border border-amber-200/80 dark:border-amber-900/40 text-xs"
+                  >
+                    <div className="flex items-center gap-1.5 text-amber-800 dark:text-amber-300 font-semibold min-w-0">
+                      <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse flex-shrink-0" />
+                      <span className="truncate text-[11px]">
+                        {isDeclined ? "Invite was declined" : "Invite not yet accepted"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => handleWhatsAppInvite(g, e)}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#25D366] hover:bg-[#20bd5a] text-white font-bold text-[11px] flex items-center gap-1 shadow-sm transition active:scale-95 cursor-pointer"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5 fill-white text-[#25D366]" />
+                        Send via WhatsApp
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => handleCopyInvite(g, e)}
+                        className="px-2.5 py-1.5 rounded-lg bg-surface-container-high dark:bg-surface-container hover:bg-surface-container-highest text-on-surface text-[11px] font-bold flex items-center gap-1 transition active:scale-95 border border-primary/10 cursor-pointer"
+                      >
+                        {copiedId === g.id ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>Copied!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Copy Link</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {/* Telemetry Strip */}
-                <div className="flex items-center gap-3 bg-surface-container-low/60 dark:bg-surface-container/40 rounded-lg p-2.5 text-on-surface-variant flex-wrap text-xs">
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex items-center gap-3 bg-surface-container-low/60 dark:bg-surface-container/40 rounded-lg p-2.5 text-on-surface-variant flex-wrap text-xs"
+                >
                   <div className="flex items-center gap-1 text-primary dark:text-primary-fixed font-semibold">
                     <span className="material-symbols-outlined text-[16px]">battery_charging_full</span>
                     <span>{g.battery}%</span>
@@ -213,9 +335,10 @@ export function EmergencyContactsScreen({
                 </div>
 
                 {/* Permissions Accordion Trigger */}
-                <div className="pt-1">
+                <div className="pt-1" onClick={(e) => e.stopPropagation()}>
                   <button
-                    onClick={() => toggleDetails(g.id)}
+                    type="button"
+                    onClick={(e) => toggleDetails(g.id, e)}
                     className="w-full flex items-center justify-between py-1 text-primary dark:text-primary-fixed text-xs font-bold"
                   >
                     <span className="flex items-center gap-1">
@@ -238,7 +361,7 @@ export function EmergencyContactsScreen({
                         <input
                           type="checkbox"
                           checked={g.autoCallSos}
-                          onChange={() => togglePermission(g.id, "autoCallSos")}
+                          onChange={(e) => togglePermission(g.id, "autoCallSos")}
                           className="w-4 h-4 rounded text-primary accent-primary cursor-pointer"
                         />
                       </label>
@@ -247,7 +370,7 @@ export function EmergencyContactsScreen({
                         <input
                           type="checkbox"
                           checked={g.silentMic}
-                          onChange={() => togglePermission(g.id, "silentMic")}
+                          onChange={(e) => togglePermission(g.id, "silentMic")}
                           className="w-4 h-4 rounded text-primary accent-primary cursor-pointer"
                         />
                       </label>
@@ -256,7 +379,7 @@ export function EmergencyContactsScreen({
                         <input
                           type="checkbox"
                           checked={g.liveGps}
-                          onChange={() => togglePermission(g.id, "liveGps")}
+                          onChange={(e) => togglePermission(g.id, "liveGps")}
                           className="w-4 h-4 rounded text-primary accent-primary cursor-pointer"
                         />
                       </label>
@@ -268,6 +391,15 @@ export function EmergencyContactsScreen({
           })
         )}
       </div>
+
+      {/* Edit Guardian Modal */}
+      <EditGuardianModal
+        isOpen={!!editingGuardian}
+        guardian={editingGuardian}
+        onClose={() => setEditingGuardian(null)}
+        onSaved={handleGuardianSaved}
+        onDeleted={handleGuardianDeleted}
+      />
     </div>
   );
 }

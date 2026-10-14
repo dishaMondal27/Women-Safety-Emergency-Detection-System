@@ -1,0 +1,5 @@
+-- AlterTable
+ALTER TABLE "notifications" ADD COLUMN "title" TEXT NOT NULL DEFAULT '',
+ADD COLUMN "message" TEXT NOT NULL DEFAULT '',
+ALTER COLUMN "payload" DROP NOT NULL,
+ALTER COLUMN "payload" SET DEFAULT '{}';

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { optionalUser } from "@/lib/auth";
 import crypto from "crypto";
+import { prisma } from "@/lib/prisma";
 import { memoryMedicalTokens, MemoryMedicalToken } from "@/lib/store";
 import { rateLimit, getClientIp } from "@/lib/rateLimit";
 import { createMedicalTokenSchema } from "@/lib/validation";
@@ -42,20 +43,57 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    // Query real user and medical profile from Prisma
+    const user = await prisma.user.findUnique({
+      where: { id: record.userId },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        medicalProfile: true,
+      },
+    });
+
+    if (!user || !user.medicalProfile) {
+      return NextResponse.json(
+        { success: false, message: "No medical profile has been configured for this patient", active: false },
+        { status: 404 }
+      );
+    }
+
+    if (!user.medicalProfile.shareConsent) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Patient has disabled emergency sharing for their medical profile",
+          active: false,
+        },
+        { status: 403 }
+      );
+    }
+
+    const profile = user.medicalProfile;
+    const allergiesList = profile.allergies
+      ? profile.allergies.split(",").map((s) => s.trim()).filter(Boolean)
+      : [];
+    const medicationsList = profile.medications
+      ? profile.medications.split(",").map((s) => s.trim()).filter(Boolean)
+      : [];
+
     return NextResponse.json({
       success: true,
       active: true,
       expiresAt: record.expiresAt,
       data: {
-        name: "Disha Sharma",
-        bloodGroup: "O+",
-        allergies: ["Penicillin", "Peanuts"],
-        medications: ["Inhaler (Asthma - as needed)"],
-        emergencyNotes: "Primary emergency contact: Mom (+91 98765 43210). Wears contact lenses.",
+        name: user.name,
+        bloodGroup: profile.bloodType || "Not Specified",
+        allergies: allergiesList,
+        medications: medicationsList,
+        emergencyNotes: profile.notes || "None documented",
         primaryContact: {
-          name: "Mom (Guardian)",
-          phone: "+91 98765 43210",
-          relation: "Mother",
+          name: profile.emergencyContactName || "Not Designated",
+          phone: profile.emergencyContactPhone || user.phone || "Not Designated",
+          relation: profile.emergencyContactRelation || "Emergency Contact",
         },
       },
     });

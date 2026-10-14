@@ -98,9 +98,24 @@ export function handleAuthExpiredRedirect() {
       nativeStorage.remove("saathsure_token").catch(() => {});
       nativeStorage.remove("saathsure_refresh").catch(() => {});
       nativeStorage.remove("saathsure_user").catch(() => {});
+      nativeStorage.remove("saathsure_pin").catch(() => {});
+      nativeStorage.remove("saathsure_duress_pin").catch(() => {});
+      nativeStorage.remove("saathsure_app_lock_pin").catch(() => {});
+
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k !== "saathsure_theme") {
+          keysToRemove.push(k);
+        }
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k));
+      sessionStorage.clear();
+
       deleteCookie("saathsure_access");
       deleteCookie("saathsure_refresh");
       deleteCookie("saathsure_mock_user");
+      deleteCookie("saathsure_disclaimer_accepted");
     } catch {}
     window.location.href = "/login";
   }
@@ -185,6 +200,7 @@ export interface BackendEmergencyContact {
   phone: string;
   priorityTier: number;
   relation?: string | null;
+  avatarUrl?: string | null;
   consentStatus?: "pending" | "verified" | "declined" | "opted_out";
   consentToken?: string | null;
   createdAt?: string | Date;
@@ -211,7 +227,9 @@ export interface BackendNotification {
   id: string;
   userId: string;
   type: string;
-  payload: {
+  title?: string;
+  message?: string;
+  payload?: {
     title?: string;
     message?: string;
     eventId?: string;
@@ -274,8 +292,10 @@ export function adaptContactToGuardian(
   contact: BackendEmergencyContact,
   index: number = 0
 ): Guardian {
-  const avatar = AVATAR_FALLBACKS[index % AVATAR_FALLBACKS.length];
-  const isVerified = contact.consentStatus === "verified" || !contact.consentStatus;
+  const avatar = contact.avatarUrl || AVATAR_FALLBACKS[index % AVATAR_FALLBACKS.length];
+  const consentStatus = contact.consentStatus || "pending";
+  const isVerified = consentStatus === "verified";
+  const isDeclined = consentStatus === "declined";
 
   return {
     id: contact.id,
@@ -284,7 +304,7 @@ export function adaptContactToGuardian(
     phone: contact.phone,
     avatar,
     status: isVerified ? "available" : "offline",
-    statusText: isVerified ? "Connected" : "Consent Pending",
+    statusText: isVerified ? "Connected" : isDeclined ? "Declined" : "Consent Pending",
     battery: 90,
     distance: "Active Protection",
     streamReady: true,
@@ -292,6 +312,8 @@ export function adaptContactToGuardian(
     autoCallSos: true,
     silentMic: true,
     liveGps: true,
+    consentStatus: contact.consentStatus || "pending",
+    consentToken: contact.consentToken || null,
   };
 }
 
@@ -336,14 +358,16 @@ export function adaptNotificationToNotificationItem(
   notif: BackendNotification
 ): NotificationItem {
   const payload = notif.payload || {};
-  const title = payload.title || "Safety Update";
-  const message = payload.message || "You have a new safety notification.";
+  const title = notif.title || payload.title || "Safety Update";
+  const message = notif.message || payload.message || "You have a new safety notification.";
 
   let type: NotificationItem["type"] = "system";
   if (notif.type === "emergency_alert" || notif.type === "fall_detected") {
     type = "alert";
-  } else if (notif.type === "checkin_reminder") {
+  } else if (notif.type === "checkin_reminder" || notif.type === "checkin_started" || notif.type === "checkin_confirmed") {
     type = "checkin";
+  } else if (notif.type === "guardian_added" || notif.type === "guardian_accepted") {
+    type = "circle";
   }
 
   return {
@@ -448,7 +472,18 @@ export const contactsApi = {
     phone: string;
     priorityTier?: number;
     relation?: string;
-  }): Promise<{ success: boolean; data?: Guardian; error?: string }> {
+  }): Promise<{
+    success: boolean;
+    data?: Guardian;
+    error?: string;
+    invite?: {
+      token: string;
+      inviteUrl: string;
+      smsSent: boolean;
+      whatsAppUrl?: string;
+      inviteText?: string;
+    };
+  }> {
     try {
       const res = await authenticatedFetch("/api/contacts", {
         method: "POST",
@@ -459,7 +494,11 @@ export const contactsApi = {
       if (!res.ok || !json.success) {
         return { success: false, error: json.message || "Failed to add guardian" };
       }
-      return { success: true, data: adaptContactToGuardian(json.data) };
+      return {
+        success: true,
+        data: adaptContactToGuardian(json.data),
+        invite: json.invite,
+      };
     } catch (err: any) {
       return { success: false, error: err.message || "Network error" };
     }
@@ -497,6 +536,48 @@ export const contactsApi = {
     }
   },
 
+  async patchGuardian(
+    id: string,
+    updates: {
+      name?: string;
+      phone?: string;
+      relation?: string;
+      relationship?: string;
+      priorityTier?: number;
+      avatarUrl?: string | null;
+    }
+  ): Promise<{ success: boolean; data?: Guardian; error?: string }> {
+    try {
+      const res = await authenticatedFetch(`/api/guardians/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updates),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        return { success: false, error: json.message || "Failed to update guardian" };
+      }
+      return { success: true, data: adaptContactToGuardian(json.data) };
+    } catch (err: any) {
+      return { success: false, error: err.message || "Network error" };
+    }
+  },
+
+  async deleteGuardian(id: string): Promise<{ success: boolean; error?: string }> {
+    try {
+      const res = await authenticatedFetch(`/api/guardians/${id}`, {
+        method: "DELETE",
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        return { success: false, error: json.message || "Failed to delete guardian" };
+      }
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err.message || "Network error" };
+    }
+  },
+
   async reorder(orderedIds: string[]): Promise<{ success: boolean; error?: string }> {
     try {
       const res = await authenticatedFetch("/api/contacts/reorder", {
@@ -521,21 +602,21 @@ export const notificationsApi = {
       const res = await fetch("/api/notifications", { method: "GET" });
       if (!res.ok) throw new Error("Failed to fetch notifications");
       const json: ApiResponse<BackendNotification[]> = await res.json();
-      if (json.success && Array.isArray(json.data) && json.data.length > 0) {
+      if (json.success && Array.isArray(json.data)) {
         return {
           items: json.data.map(adaptNotificationToNotificationItem),
           unreadCount: json.unreadCount ?? json.data.filter((n) => !n.readAt).length,
         };
       }
       return {
-        items: MOCK_NOTIFICATIONS,
-        unreadCount: MOCK_NOTIFICATIONS.filter((n) => n.unread).length,
+        items: [],
+        unreadCount: 0,
       };
     } catch (err) {
-      console.warn("[notificationsApi.getAll] falling back to mock notifications:", err);
+      console.warn("[notificationsApi.getAll] error fetching notifications:", err);
       return {
-        items: MOCK_NOTIFICATIONS,
-        unreadCount: MOCK_NOTIFICATIONS.filter((n) => n.unread).length,
+        items: [],
+        unreadCount: 0,
       };
     }
   },

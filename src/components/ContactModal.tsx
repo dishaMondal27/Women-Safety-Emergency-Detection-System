@@ -165,11 +165,11 @@ export function ContactModal({
             </div>
           </div>
 
-          {/* SMS Consent Notice */}
+          {/* SMS / WhatsApp Consent Notice */}
           <div className="p-3 rounded-xl bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 text-[11px] text-[#5B2A86] dark:text-[#DC96E6] space-y-1">
-            <span className="font-bold block">📩 Automatic SMS Consent Invite</span>
+            <span className="font-bold block">📩 Guardian Invitation Delivery</span>
             <p className="opacity-90 leading-relaxed text-[10px]">
-              When added, SaathSure sends them an SMS explaining their safety role and asking them to tap to verify. Contacts can accept, decline, or opt-out anytime.
+              When added, an invitation link will be created. If Twilio SMS is configured, it sends by text; otherwise, you can instantly share via WhatsApp or copy the link so they can tap to Accept or Decline.
             </p>
           </div>
 

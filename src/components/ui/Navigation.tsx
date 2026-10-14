@@ -8,12 +8,14 @@ export function TopBar({
   unreadCount = 0,
   isShieldActive = true,
   avatarUrl,
+  isLoading = false,
 }: {
   onProfileClick?: () => void;
   onNotificationClick?: () => void;
   unreadCount?: number;
   isShieldActive?: boolean;
   avatarUrl?: string;
+  isLoading?: boolean;
 }) {
   return (
     <header className="fixed top-0 w-full max-w-[430px] z-40 pt-safe bg-surface/90 dark:bg-[#150D1E]/90 backdrop-blur-xl shadow-header border-b border-primary/5">
@@ -52,17 +54,31 @@ export function TopBar({
             </button>
           )}
 
-          <button
-            onClick={onProfileClick}
-            aria-label="User Profile"
-            className="w-10 h-10 rounded-full flex items-center justify-center p-0.5 ring-2 ring-primary/20 hover:ring-primary transition-all duration-200"
-          >
-            <img
-              alt="Profile"
-              className="w-full h-full rounded-full object-cover"
-              src={avatarUrl || "/brand/hero-avatar.png"}
+          {isLoading ? (
+            <div
+              data-testid="profile-skeleton"
+              className="w-10 h-10 rounded-full bg-surface-container-high dark:bg-surface-container animate-pulse border border-primary/10"
+              aria-label="Loading profile"
             />
-          </button>
+          ) : (
+            <button
+              onClick={onProfileClick}
+              aria-label="User Profile"
+              className="w-10 h-10 rounded-full flex items-center justify-center p-0.5 ring-2 ring-primary/20 hover:ring-primary transition-all duration-200 overflow-hidden"
+            >
+              {avatarUrl ? (
+                <img
+                  alt="Profile"
+                  className="w-full h-full rounded-full object-cover"
+                  src={avatarUrl}
+                />
+              ) : (
+                <div className="w-full h-full rounded-full bg-primary/10 dark:bg-primary-container/40 flex items-center justify-center text-primary dark:text-primary-fixed">
+                  <span className="material-symbols-outlined text-[20px]">person</span>
+                </div>
+              )}
+            </button>
+          )}
         </div>
       </div>
     </header>

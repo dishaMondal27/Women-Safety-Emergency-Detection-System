@@ -30,6 +30,16 @@ export const emergencyContactSchema = z.object({
   phone: z.string().min(5, "Phone number is required"),
   priorityTier: z.number().int().min(1).max(3).default(1),
   relation: z.string().optional(),
+  avatarUrl: z.string().nullable().optional(),
+});
+
+export const updateGuardianSchema = z.object({
+  name: z.string().min(1, "Name cannot be empty").optional(),
+  phone: z.string().min(5, "Phone number must be at least 5 digits").optional(),
+  relation: z.string().optional(),
+  relationship: z.string().optional(),
+  priorityTier: z.number().int().min(1).max(3).optional(),
+  avatarUrl: z.string().nullable().optional(),
 });
 
 export const reorderSchema = z.object({
@@ -50,4 +60,15 @@ export const respondPayloadSchema = z.object({
 
 export const createMedicalTokenSchema = z.object({
   expiresInHours: z.number().int().min(1).max(72).default(48),
+});
+
+export const medicalProfileSchema = z.object({
+  bloodType: z.string().optional().nullable(),
+  allergies: z.string().optional().nullable(),
+  medications: z.string().optional().nullable(),
+  notes: z.string().optional().nullable(),
+  emergencyContactName: z.string().optional().nullable(),
+  emergencyContactRelation: z.string().optional().nullable(),
+  emergencyContactPhone: z.string().optional().nullable(),
+  shareConsent: z.boolean().default(false),
 });

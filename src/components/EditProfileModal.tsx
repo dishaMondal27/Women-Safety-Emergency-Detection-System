@@ -31,7 +31,7 @@ export function EditProfileModal({
   const [email, setEmail] = useState(initialData.email || "");
   const [phone, setPhone] = useState(initialData.phone || "");
   const [avatarPreview, setAvatarPreview] = useState(
-    initialData.avatarUrl || "/brand/hero-avatar.png"
+    initialData.avatarUrl || ""
   );
   const [avatarDataUrl, setAvatarDataUrl] = useState<string | undefined>(
     initialData.avatarUrl
@@ -46,7 +46,7 @@ export function EditProfileModal({
       setName(initialData.name || "");
       setEmail(initialData.email || "");
       setPhone(initialData.phone || "");
-      setAvatarPreview(initialData.avatarUrl || "/brand/hero-avatar.png");
+      setAvatarPreview(initialData.avatarUrl || "");
       setAvatarDataUrl(initialData.avatarUrl);
       setErrorMessage(null);
     }
@@ -149,11 +149,17 @@ export function EditProfileModal({
           {/* Avatar Edit Section */}
           <div className="flex flex-col items-center justify-center space-y-2 pb-1">
             <div className="relative group cursor-pointer" onClick={() => fileInputRef.current?.click()}>
-              <img
-                src={avatarPreview}
-                alt="Profile Avatar Preview"
-                className="w-20 h-20 rounded-full object-cover ring-4 ring-primary/20 group-hover:ring-primary/40 transition-all shadow-md"
-              />
+              {avatarPreview ? (
+                <img
+                  src={avatarPreview}
+                  alt="Profile Avatar Preview"
+                  className="w-20 h-20 rounded-full object-cover ring-4 ring-primary/20 group-hover:ring-primary/40 transition-all shadow-md"
+                />
+              ) : (
+                <div className="w-20 h-20 rounded-full bg-primary/10 dark:bg-primary-container/40 flex items-center justify-center text-primary dark:text-primary-fixed ring-4 ring-primary/20 group-hover:ring-primary/40 transition-all shadow-md">
+                  <span className="material-symbols-outlined text-[40px]">person</span>
+                </div>
+              )}
               <div className="absolute inset-0 rounded-full bg-black/35 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                 <span className="material-symbols-outlined text-white text-[22px]">photo_camera</span>
               </div>

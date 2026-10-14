@@ -19,19 +19,20 @@ import { ProfileScreen } from "@/components/ProfileScreen";
 import { EmergencyHistoryScreen } from "@/components/EmergencyHistoryScreen";
 import { NotificationCenterModal } from "@/components/NotificationCenterModal";
 import { SafetyCheckInModal } from "@/components/SafetyCheckInModal";
-import { FakeCallScreen } from "@/components/FakeCallScreen";
+import { FakeCallModal } from "@/components/FakeCallModal";
 import { SosConfirmationOverlay } from "@/components/SosConfirmationOverlay";
 import { FirstRunDisclaimerModal } from "@/components/FirstRunDisclaimerModal";
 import { ContactModal } from "@/components/ContactModal";
+import { GuardianInviteModal } from "@/components/GuardianInviteModal";
 import { EditProfileModal } from "@/components/EditProfileModal";
 import { nativeHaptics } from "@/lib/native";
 import { useAuth } from "@/lib/auth";
-import { contactsApi } from "@/lib/api";
+import { contactsApi, notificationsApi } from "@/lib/api";
 import { Guardian } from "@/lib/mock";
 import { useRouter } from "next/navigation";
 
 export default function HomeScreen() {
-  const { user, signOut, refreshUser } = useAuth();
+  const { user, signOut, refreshUser, isLoading } = useAuth();
   const router = useRouter();
 
   const [activeTab, setActiveTab] = useState<
@@ -47,7 +48,59 @@ export default function HomeScreen() {
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [showContactModal, setShowContactModal] = useState(false);
+  const [pendingInvite, setPendingInvite] = useState<{
+    guardianName: string;
+    phone: string;
+    inviteUrl: string;
+    whatsAppUrl?: string;
+    smsSent?: boolean;
+  } | null>(null);
   const [guardians, setGuardians] = useState<Guardian[] | undefined>(undefined);
+  const [unreadCount, setUnreadCount] = useState<number>(0);
+  const [checkInRemaining, setCheckInRemaining] = useState<number | null>(null);
+
+  // Timed Check-In Countdown: Triggers existing SOS flow if missed
+  useEffect(() => {
+    if (checkInRemaining === null) return;
+    if (checkInRemaining <= 0) {
+      setCheckInRemaining(null);
+      setShowCheckInModal(false);
+      nativeHaptics.heavy();
+      setShowSosOverlay(true);
+      return;
+    }
+
+    const timer = setInterval(() => {
+      setCheckInRemaining((prev) => {
+        if (prev === null) return null;
+        if (prev <= 1) {
+          clearInterval(timer);
+          setShowCheckInModal(false);
+          nativeHaptics.heavy();
+          setShowSosOverlay(true);
+          return null;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [checkInRemaining]);
+
+  const loadNotificationsCount = useCallback(async () => {
+    try {
+      const data = await notificationsApi.getAll();
+      setUnreadCount(data.unreadCount ?? 0);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    loadNotificationsCount();
+    const interval = setInterval(loadNotificationsCount, 10000);
+    return () => clearInterval(interval);
+  }, [loadNotificationsCount]);
 
   const loadGuardians = useCallback(async () => {
     try {
@@ -62,8 +115,8 @@ export default function HomeScreen() {
     loadGuardians();
   }, [loadGuardians]);
 
-  const userName = user?.name || "Disha";
-  const userEmail = user?.email || "disha@saathsure.app";
+  const userName = user?.name || "";
+  const userEmail = user?.email || "";
   const userPhone = user?.phone || null;
   const userAvatar = (user?.medicalId as any)?.avatarUrl || undefined;
 
@@ -104,6 +157,17 @@ export default function HomeScreen() {
       setShowContactModal(false);
       nativeHaptics.medium();
       await loadGuardians();
+
+      // Show invite delivery modal with WhatsApp and Copy Link options
+      if (res.invite) {
+        setPendingInvite({
+          guardianName: contactData.name,
+          phone: contactData.phone,
+          inviteUrl: res.invite.inviteUrl,
+          whatsAppUrl: res.invite.whatsAppUrl,
+          smsSent: res.invite.smsSent,
+        });
+      }
     } catch (err: any) {
       alert(err.message || "An unexpected error occurred while saving the guardian.");
     }
@@ -115,9 +179,10 @@ export default function HomeScreen() {
       <TopBar
         onProfileClick={() => setShowProfileModal(true)}
         onNotificationClick={() => setShowNotifications(true)}
-        unreadCount={2}
+        unreadCount={unreadCount}
         isShieldActive={true}
         avatarUrl={userAvatar}
+        isLoading={isLoading}
       />
 
       {/* Main Tab Screen View */}
@@ -125,6 +190,7 @@ export default function HomeScreen() {
         {activeTab === "home" && (
           <BentoHomeScreen
             userName={userName}
+            isLoading={isLoading}
             guardians={guardians}
             onSosTriggered={handleTriggerSos}
             onNavigateTab={setActiveTab}
@@ -144,6 +210,16 @@ export default function HomeScreen() {
           <EmergencyContactsScreen
             guardians={guardians}
             onAddGuardian={() => setShowContactModal(true)}
+            onEditGuardian={(updated) => {
+              setGuardians((prev) =>
+                prev?.map((g) => (g.id === updated.id ? updated : g))
+              );
+            }}
+            onDeleteGuardian={(deletedId) => {
+              setGuardians((prev) =>
+                prev?.filter((g) => g.id !== deletedId)
+              );
+            }}
           />
         )}
 
@@ -152,6 +228,7 @@ export default function HomeScreen() {
             onOpenFakeCall={() => setShowFakeCall(true)}
             onOpenCheckIn={() => setShowCheckInModal(true)}
             onTriggerSos={handleTriggerSos}
+            checkInRemaining={checkInRemaining}
           />
         )}
 
@@ -177,26 +254,37 @@ export default function HomeScreen() {
         />
       )}
 
-      {showFakeCall && (
-        <FakeCallScreen
-          callerName="Dad (Mobile)"
-          callerNumber="+91 98765 43210"
-          onDismiss={() => setShowFakeCall(false)}
-        />
-      )}
+      <FakeCallModal
+        isOpen={showFakeCall}
+        onClose={() => setShowFakeCall(false)}
+        config={{
+          callerName: "Dad (Mobile)",
+          callerSubtitle: "+91 98765 43210",
+        }}
+      />
 
       {showNotifications && (
-        <NotificationCenterModal onClose={() => setShowNotifications(false)} />
-      )}
-
-      {showCheckInModal && (
-        <SafetyCheckInModal
-          onClose={() => setShowCheckInModal(false)}
-          onCheckInStarted={(minutes) => {
-            alert(`Smart check-in timer set for ${minutes} minutes.`);
-          }}
+        <NotificationCenterModal
+          onClose={() => setShowNotifications(false)}
+          onNotificationsRead={() => setUnreadCount(0)}
         />
       )}
+
+      <SafetyCheckInModal
+        isOpen={showCheckInModal}
+        onClose={() => setShowCheckInModal(false)}
+        onTriggerSos={handleTriggerSos}
+        checkInRemaining={checkInRemaining}
+        onStartCheckIn={(minutes) => {
+          setCheckInRemaining(minutes * 60);
+        }}
+        onCancelCheckIn={() => {
+          setCheckInRemaining(null);
+        }}
+        onExtendCheckIn={(extraMinutes) => {
+          setCheckInRemaining((prev) => (prev ?? 0) + extraMinutes * 60);
+        }}
+      />
 
       {showDisclaimer && (
         <FirstRunDisclaimerModal onAccept={() => setShowDisclaimer(false)} />
@@ -219,6 +307,7 @@ export default function HomeScreen() {
               userEmail={userEmail}
               userPhone={userPhone}
               userAvatar={userAvatar}
+              isLoading={isLoading}
               onEditProfile={() => setShowEditProfile(true)}
               onLogout={handleSignOut}
             />
@@ -247,6 +336,18 @@ export default function HomeScreen() {
           isOpen={showContactModal}
           onClose={() => setShowContactModal(false)}
           onSave={handleSaveContact}
+        />
+      )}
+
+      {pendingInvite && (
+        <GuardianInviteModal
+          isOpen={!!pendingInvite}
+          onClose={() => setPendingInvite(null)}
+          guardianName={pendingInvite.guardianName}
+          phone={pendingInvite.phone}
+          inviteUrl={pendingInvite.inviteUrl}
+          whatsAppUrl={pendingInvite.whatsAppUrl}
+          smsSent={pendingInvite.smsSent}
         />
       )}
     </div>

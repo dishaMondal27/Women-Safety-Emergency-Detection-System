@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getUserMemoryContacts, memoryContacts } from "@/lib/store";
+import { notifyUser } from "@/lib/notifications";
 
 export const runtime = "nodejs";
 
@@ -74,19 +75,43 @@ export async function POST(
     const targetStatus =
       action === "accept" ? "verified" : action === "decline" ? "declined" : "opted_out";
 
+    let contact: any = null;
+
     try {
+      contact = await prisma.emergencyContact.findUnique({
+        where: { consentToken: token },
+        select: { id: true, userId: true, name: true },
+      });
+
       await prisma.emergencyContact.updateMany({
         where: { consentToken: token },
         data: { consentStatus: targetStatus },
       });
     } catch {
-      for (const [_, list] of Array.from(memoryContacts.entries())) {
+      for (const [userId, list] of Array.from(memoryContacts.entries())) {
         const found = list.find((c) => c.consentToken === token);
         if (found) {
           found.consentStatus = targetStatus;
+          contact = { userId, name: found.name };
           break;
         }
       }
+    }
+
+    if (action === "accept" && contact?.userId) {
+      await notifyUser(
+        contact.userId,
+        "guardian_accepted",
+        "Guardian Accepted",
+        `${contact.name || "A contact"} accepted your emergency guardian invitation.`
+      );
+    } else if (action === "decline" && contact?.userId) {
+      await notifyUser(
+        contact.userId,
+        "guardian_declined",
+        "Guardian Declined",
+        `${contact.name || "A contact"} declined your emergency guardian invitation.`
+      );
     }
 
     return NextResponse.json({

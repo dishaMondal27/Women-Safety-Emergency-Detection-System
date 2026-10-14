@@ -234,9 +234,11 @@ export interface MemoryNotification {
   id: string;
   userId: string;
   type: string;
-  payload: {
-    title: string;
-    message: string;
+  title?: string;
+  message?: string;
+  payload?: {
+    title?: string;
+    message?: string;
     eventId?: string;
     priority?: "low" | "normal" | "high" | "critical";
     data?: any;
@@ -367,6 +369,8 @@ export function getUserMemoryNotifications(userId: string): MemoryNotification[]
         id: "notif-1",
         userId,
         type: "emergency_alert",
+        title: "Safety System Ready",
+        message: "SaathSure Protection Shell is active with background GPS protection.",
         payload: {
           title: "Safety System Ready",
           message: "SaathSure Protection Shell is active with background GPS protection.",
@@ -379,6 +383,8 @@ export function getUserMemoryNotifications(userId: string): MemoryNotification[]
         id: "notif-2",
         userId,
         type: "checkin_reminder",
+        title: "Check-in Reminder",
+        message: "Scheduled evening commute check-in scheduled for 8:00 PM.",
         payload: {
           title: "Check-in Reminder",
           message: "Scheduled evening commute check-in scheduled for 8:00 PM.",

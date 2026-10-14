@@ -6,7 +6,8 @@ import { Guardian } from "@/lib/mock";
 import { contactsApi } from "@/lib/api";
 
 export function BentoHomeScreen({
-  userName = "Ananya",
+  userName,
+  isLoading = false,
   onSosTriggered,
   onNavigateTab,
   onOpenFakeCall,
@@ -14,6 +15,7 @@ export function BentoHomeScreen({
   guardians: initialGuardians,
 }: {
   userName?: string;
+  isLoading?: boolean;
   onSosTriggered: () => void;
   onNavigateTab: (tab: "home" | "live-share" | "circle" | "tools" | "tips") => void;
   onOpenFakeCall: () => void;
@@ -128,12 +130,21 @@ export function BentoHomeScreen({
             <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 rounded-full ring-2 ring-surface-container-lowest" />
           </div>
           <div className="min-w-0">
-            <p className="text-[11px] font-bold text-secondary uppercase tracking-wider">
-              Active Shield
-            </p>
-            <h2 className="text-base font-bold text-on-surface truncate">
-              Good evening, {userName}
-            </h2>
+            {isLoading || !userName ? (
+              <div data-testid="greeting-skeleton" className="space-y-1.5 py-0.5" role="status" aria-label="Loading profile">
+                <div className="h-2.5 w-16 bg-surface-container-high dark:bg-surface-container rounded-full animate-pulse" />
+                <div className="h-5 w-36 bg-surface-container-high dark:bg-surface-container rounded-md animate-pulse" />
+              </div>
+            ) : (
+              <>
+                <p className="text-[11px] font-bold text-secondary uppercase tracking-wider">
+                  Active Shield
+                </p>
+                <h2 className="text-base font-bold text-on-surface truncate">
+                  Good evening, {userName}
+                </h2>
+              </>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-1.5 bg-surface-container-low dark:bg-surface-container px-3 py-1 rounded-full">

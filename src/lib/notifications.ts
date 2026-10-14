@@ -31,10 +31,25 @@ export interface NotifyResult {
 export async function notifyUser(
   userId: string,
   type: string,
-  payload: NotificationPayload
+  titleOrPayload: string | NotificationPayload,
+  message?: string
 ): Promise<NotifyResult> {
   const notificationId = "notif-" + Date.now() + "-" + Math.random().toString(36).substring(2, 7);
   const now = new Date();
+
+  let title = "";
+  let bodyMessage = "";
+  let payload: NotificationPayload = { title: "", message: "" };
+
+  if (typeof titleOrPayload === "string") {
+    title = titleOrPayload;
+    bodyMessage = message || "";
+    payload = { title, message: bodyMessage };
+  } else {
+    payload = titleOrPayload;
+    title = payload.title || "";
+    bodyMessage = payload.message || "";
+  }
 
   // 1. Store in-app Notification
   let inAppSaved = false;
@@ -44,9 +59,11 @@ export async function notifyUser(
         id: notificationId,
         userId,
         type,
+        title,
+        message: bodyMessage,
         payload: payload as any,
         createdAt: now,
-      },
+      } as any,
     });
     inAppSaved = true;
   } catch (err) {
@@ -56,6 +73,8 @@ export async function notifyUser(
       id: notificationId,
       userId,
       type,
+      title,
+      message: bodyMessage,
       payload,
       readAt: null,
       createdAt: now.toISOString(),

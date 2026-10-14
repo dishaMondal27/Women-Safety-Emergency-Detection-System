@@ -71,8 +71,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const checkSession = useCallback(async () => {
     setIsLoading(true);
     try {
-      // Clean up any legacy mock cookies if present
+      // Clean up any legacy mock or stale cached user data
       deleteCookie("saathsure_mock_user");
+      await nativeStorage.remove(USER_KEY);
+      if (typeof window !== "undefined") {
+        localStorage.removeItem(USER_KEY);
+      }
 
       // 1. Check native storage or cookie
       let accessToken = await nativeStorage.get(TOKEN_KEY);
@@ -95,7 +99,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const json = await res.json();
         if (json?.data?.user) {
           setUser(json.data.user);
-          await nativeStorage.set(USER_KEY, JSON.stringify(json.data.user));
           setIsLoading(false);
           return;
         }
@@ -167,12 +170,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Ensure mock user cookie is purged
       deleteCookie("saathsure_mock_user");
 
+      // Set up 10-second timeout controller to prevent hanging
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 10000);
+
       // Call real login endpoint
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
+      let res: Response;
+      try {
+        res = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password }),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
 
       const data = await res.json().catch(() => ({}));
 
@@ -196,13 +209,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setCookie("saathsure_refresh", tokens.refreshToken, 7 * 24 * 60 * 60);
         }
 
-        // Also save user in storage
-        await nativeStorage.set(USER_KEY, JSON.stringify(loggedUser));
         return { success: true };
       }
 
       return { success: false, error: data?.message || "Invalid credentials" };
     } catch (err: any) {
+      if (err?.name === "AbortError") {
+        return {
+          success: false,
+          error: "Login request timed out. Please check your network connection and try again.",
+        };
+      }
       console.warn("[AuthProvider] Login network error:", err);
       return { success: false, error: err.message || "Network error. Please try again." };
     } finally {
@@ -249,7 +266,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setCookie("saathsure_refresh", tokens.refreshToken, 7 * 24 * 60 * 60);
         }
 
-        await nativeStorage.set(USER_KEY, JSON.stringify(newUser));
         return { success: true };
       }
 
@@ -279,14 +295,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({ refreshToken }),
       }).catch(() => {});
 
-      // Clear tokens and stored state
+      // Clear tokens and stored secure state
       await nativeStorage.remove(TOKEN_KEY);
       await nativeStorage.remove(REFRESH_KEY);
       await nativeStorage.remove(USER_KEY);
+      await nativeStorage.remove("saathsure_pin");
+      await nativeStorage.remove("saathsure_duress_pin");
+      await nativeStorage.remove("saathsure_app_lock_pin");
+
+      // Clear all cached user data from localStorage (preserve only theme preference)
+      if (typeof window !== "undefined") {
+        try {
+          const keysToRemove: string[] = [];
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k !== "saathsure_theme") {
+              keysToRemove.push(k);
+            }
+          }
+          keysToRemove.forEach((k) => localStorage.removeItem(k));
+          sessionStorage.clear();
+        } catch {}
+      }
 
       deleteCookie("saathsure_access");
       deleteCookie("saathsure_refresh");
       deleteCookie("saathsure_mock_user");
+      deleteCookie("saathsure_disclaimer_accepted");
 
       setUser(null);
     } finally {

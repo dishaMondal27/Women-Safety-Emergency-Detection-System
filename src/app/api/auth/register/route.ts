@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
     const { name, email, password, phone, medicalId, batteryThreshold, duressPin } =
       parseResult.data;
 
-    const passwordHash = await bcrypt.hash(password, 12);
+    const passwordHash = await bcrypt.hash(password, 10);
     const duressPinHash = duressPin ? await bcrypt.hash(duressPin, 10) : null;
 
     let createdUser: any = null;

@@ -13,6 +13,8 @@ export interface Guardian {
   autoCallSos: boolean;
   silentMic: boolean;
   liveGps: boolean;
+  consentStatus?: "pending" | "verified" | "declined" | "opted_out";
+  consentToken?: string | null;
 }
 
 export interface SafeHaven {
