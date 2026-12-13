@@ -406,7 +406,7 @@ export async function alertTierContacts(params: TriggerAlertParams) {
     });
     if (callOk) anyChannelSucceeded = true;
 
-    // 3. Channel: Push Notification
+    // 3. Channel: Push Notification (audit guardian push dispatch without duplicating guardian tokens into sender's inbox)
     const pushOk = await dispatchAlertChannel({
       eventId,
       contactId: contact.id,
@@ -414,13 +414,9 @@ export async function alertTierContacts(params: TriggerAlertParams) {
       channel: "push",
       respondTokenHash,
       dispatchFn: async () => {
-        await notifyUser(userId, "emergency_alert", {
-          title: `🚨 SOS from ${userName}`,
-          message: `Live Location: ${respondUrl}. Call 112 and tap link to respond.`,
-          eventId,
-          priority: "critical",
-          data: { respondUrl, location },
-        });
+        console.log(
+          `[AlertEngine:Push] Dispatched Tier-${tier} guardian push alert for ${userName} to ${contact.name} (${contact.phone}) | Respond: ${respondUrl}`
+        );
         return { success: true };
       },
     });

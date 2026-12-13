@@ -63,7 +63,13 @@ export default function HomeScreen() {
   const [activeCheckInId, setActiveCheckInId] = useState<string | null>(null);
   const [sosConfirming, setSosConfirming] = useState(false);
   const [sosError, setSosError] = useState<string | null>(null);
-  const [sosBanner, setSosBanner] = useState<{ message: string; shareUrl?: string } | null>(null);
+  const [sosBanner, setSosBanner] = useState<{
+    message: string;
+    shareUrl?: string;
+    isSosActive?: boolean;
+  } | null>(null);
+  const [sosCopied, setSosCopied] = useState(false);
+  const [resolvingSos, setResolvingSos] = useState(false);
   const sosTriggerPromiseRef = useRef<Promise<string | null> | null>(null);
   const sosEventIdRef = useRef<string | null>(null);
 
@@ -252,6 +258,7 @@ export default function HomeScreen() {
       setSosBanner({
         message: "Emergency SOS dispatched to your safety circle.",
         shareUrl: json?.data?.shareUrl,
+        isSosActive: true,
       });
       loadNotificationsCount();
     } catch {
@@ -283,6 +290,47 @@ export default function HomeScreen() {
     sosEventIdRef.current = null;
     sosTriggerPromiseRef.current = null;
     setSosError(null);
+  }, []);
+
+  const handleResolveSos = useCallback(async () => {
+    setResolvingSos(true);
+    try {
+      const res = await authenticatedFetch("/api/v1/emergency/resolve", {
+        method: "POST",
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setSosBanner((prev) => ({
+          message: json?.message || "Failed to resolve active SOS.",
+          shareUrl: prev?.shareUrl,
+          isSosActive: prev?.isSosActive,
+        }));
+        return false;
+      }
+      nativeHaptics.medium();
+      setSosBanner({
+        message: "SOS marked resolved. Safety circle notified you are safe.",
+        isSosActive: false,
+      });
+      loadNotificationsCount();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setResolvingSos(false);
+    }
+  }, [loadNotificationsCount]);
+
+  const handleCopySosLink = useCallback(async (url: string) => {
+    try {
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(url);
+        setSosCopied(true);
+        setTimeout(() => setSosCopied(false), 2000);
+      }
+    } catch {
+      // Clipboard may be blocked on non-HTTPS origins; user can tap Open instead
+    }
   }, []);
 
   const handleStartCheckIn = useCallback(
@@ -398,27 +446,86 @@ export default function HomeScreen() {
         unreadCount={unreadCount}
         isShieldActive={true}
         avatarUrl={userAvatar}
+        userName={userName}
         isLoading={isLoading}
       />
 
       {/* Main Tab Screen View */}
-      <main className="flex-1 w-full pt-16 pb-24 overflow-x-hidden">
+      <main
+        className={`flex-1 w-full pt-16 overflow-x-hidden ${
+          activeTab === "live-share"
+            ? "pb-[72px] h-[100dvh] flex flex-col overflow-y-hidden"
+            : "pb-24"
+        }`}
+      >
         {sosBanner && (
-          <div className="mx-4 mt-3 p-3 rounded-xl bg-rose-600 text-white text-xs flex items-center justify-between gap-2 shadow-md">
-            <div className="flex-1">
-              <p className="font-bold">{sosBanner.message}</p>
-              {sosBanner.shareUrl && (
-                <p className="text-[11px] text-rose-100 truncate">
-                  Live Link: {sosBanner.shareUrl}
-                </p>
-              )}
+          <div
+            className={`mx-4 mt-2 p-3 rounded-xl text-white text-xs shadow-md transition-colors shrink-0 ${
+              sosBanner.isSosActive === false
+                ? "bg-emerald-600"
+                : "bg-rose-600"
+            }`}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex-1 min-w-0">
+                <p className="font-bold leading-snug">{sosBanner.message}</p>
+                {sosBanner.shareUrl && (
+                  <p
+                    title={sosBanner.shareUrl}
+                    className="text-[11px] text-rose-100 truncate mt-0.5"
+                  >
+                    Live Link: {sosBanner.shareUrl}
+                  </p>
+                )}
+              </div>
+              <button
+                onClick={() => setSosBanner(null)}
+                className="shrink-0 px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 font-semibold transition-colors"
+              >
+                Dismiss
+              </button>
             </div>
-            <button
-              onClick={() => setSosBanner(null)}
-              className="px-2 py-1 rounded-lg bg-white/20 hover:bg-white/30 font-semibold"
-            >
-              Dismiss
-            </button>
+
+            {(sosBanner.shareUrl || sosBanner.isSosActive) && (
+              <div className="flex flex-wrap items-center gap-1.5 mt-2.5 pt-2 border-t border-white/15">
+                {sosBanner.shareUrl && (
+                  <>
+                    <button
+                      onClick={() => handleCopySosLink(sosBanner.shareUrl!)}
+                      className="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 font-semibold inline-flex items-center gap-1 transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[13px]">
+                        {sosCopied ? "check" : "content_copy"}
+                      </span>
+                      {sosCopied ? "Copied Link" : "Copy Link"}
+                    </button>
+                    <a
+                      href={sosBanner.shareUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 font-semibold inline-flex items-center gap-1 transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[13px]">
+                        open_in_new
+                      </span>
+                      Open
+                    </a>
+                  </>
+                )}
+                {sosBanner.isSosActive && (
+                  <button
+                    onClick={handleResolveSos}
+                    disabled={resolvingSos}
+                    className="ml-auto px-3 py-1 rounded-lg bg-white text-rose-700 hover:bg-rose-50 font-bold inline-flex items-center gap-1 transition-colors disabled:opacity-60"
+                  >
+                    <span className="material-symbols-outlined text-[14px]">
+                      verified
+                    </span>
+                    {resolvingSos ? "Resolving..." : "I'm Safe"}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
         {activeTab === "home" && (
@@ -430,6 +537,7 @@ export default function HomeScreen() {
             onNavigateTab={setActiveTab}
             onOpenFakeCall={() => setShowFakeCall(true)}
             onOpenSafeHavens={() => setActiveTab("safe-havens")}
+            onAddGuardian={() => setShowContactModal(true)}
             checkInRemaining={checkInRemaining}
             onOpenCheckIn={() => setShowCheckInModal(true)}
             onExtendCheckIn={(mins) => {
@@ -445,6 +553,15 @@ export default function HomeScreen() {
           <LiveLocationEscortScreen
             onStopSharing={() => setActiveTab("home")}
             guardians={guardians}
+            hasActiveSos={Boolean(sosBanner?.isSosActive)}
+            onImSafe={async () => {
+              if (sosBanner?.isSosActive) {
+                await handleResolveSos();
+              }
+              if (activeCheckInId) {
+                await handleConfirmSafeCheckIn();
+              }
+            }}
           />
         )}
 
@@ -540,7 +657,9 @@ export default function HomeScreen() {
       {showNotifications && (
         <NotificationCenterModal
           onClose={() => setShowNotifications(false)}
-          onNotificationsRead={() => setUnreadCount(0)}
+          onNotificationsRead={(remaining) =>
+            setUnreadCount(typeof remaining === "number" ? remaining : 0)
+          }
         />
       )}
 

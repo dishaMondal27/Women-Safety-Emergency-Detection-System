@@ -1,6 +1,16 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
+
+function getInitials(name?: string): string {
+  const parts = (name || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
 
 export function TopBar({
   onProfileClick,
@@ -8,6 +18,7 @@ export function TopBar({
   unreadCount = 0,
   isShieldActive = true,
   avatarUrl,
+  userName,
   isLoading = false,
 }: {
   onProfileClick?: () => void;
@@ -15,8 +26,17 @@ export function TopBar({
   unreadCount?: number;
   isShieldActive?: boolean;
   avatarUrl?: string;
+  userName?: string;
   isLoading?: boolean;
 }) {
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [avatarUrl]);
+
+  const cleanAvatarUrl = avatarUrl?.trim() || "";
+  const initials = getInitials(userName);
   return (
     <header className="fixed top-0 w-full max-w-[430px] z-40 pt-safe bg-surface/90 dark:bg-[#150D1E]/90 backdrop-blur-xl shadow-header border-b border-primary/5">
       <div className="h-16 px-4 flex items-center justify-between">
@@ -66,15 +86,18 @@ export function TopBar({
               aria-label="User Profile"
               className="w-10 h-10 rounded-full flex items-center justify-center p-0.5 ring-2 ring-primary/20 hover:ring-primary transition-all duration-200 overflow-hidden"
             >
-              {avatarUrl ? (
+              {cleanAvatarUrl && !imgError ? (
                 <img
-                  alt="Profile"
+                  alt={userName ? `${userName} Profile` : "Profile"}
                   className="w-full h-full rounded-full object-cover"
-                  src={avatarUrl}
+                  src={cleanAvatarUrl}
+                  onError={() => setImgError(true)}
                 />
               ) : (
-                <div className="w-full h-full rounded-full bg-primary/10 dark:bg-primary-container/40 flex items-center justify-center text-primary dark:text-primary-fixed">
-                  <span className="material-symbols-outlined text-[20px]">person</span>
+                <div className="w-full h-full rounded-full bg-primary/10 dark:bg-primary-container/40 flex items-center justify-center text-primary dark:text-primary-fixed font-bold text-xs">
+                  {initials || (
+                    <span className="material-symbols-outlined text-[20px]">person</span>
+                  )}
                 </div>
               )}
             </button>

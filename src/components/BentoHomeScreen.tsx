@@ -12,6 +12,7 @@ export function BentoHomeScreen({
   onNavigateTab,
   onOpenFakeCall,
   onOpenSafeHavens,
+  onAddGuardian,
   checkInRemaining = null,
   onOpenCheckIn,
   onExtendCheckIn,
@@ -24,6 +25,7 @@ export function BentoHomeScreen({
   onNavigateTab: (tab: "home" | "live-share" | "circle" | "tools" | "tips" | "safe-havens" | "history") => void;
   onOpenFakeCall: () => void;
   onOpenSafeHavens: () => void;
+  onAddGuardian?: () => void;
   checkInRemaining?: number | null;
   onOpenCheckIn?: () => void;
   onExtendCheckIn?: (extraMinutes: number) => void;
@@ -458,43 +460,62 @@ export function BentoHomeScreen({
 
       {/* BENTO ROW 3: Trusted Circle / Guardians Live Status */}
       <div className="rounded-xl bg-surface-container-lowest/90 dark:bg-[#1E1329]/90 backdrop-blur-xl p-4 shadow-sm border border-primary/10">
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <div className="flex items-center gap-2 min-w-0">
             <span className="material-symbols-outlined text-primary dark:text-primary-fixed text-[20px]">
               diversity_1
             </span>
-            <h3 className="text-sm font-bold text-on-surface">My Guardians</h3>
-            <span className="text-[10px] bg-surface-container-high dark:bg-surface-container text-primary dark:text-primary-fixed px-2 py-0.5 rounded-full font-bold">
+            <h3 className="text-sm font-bold text-on-surface whitespace-nowrap">My Guardians</h3>
+            <span className="text-[10px] bg-surface-container-high dark:bg-surface-container text-primary dark:text-primary-fixed px-2 py-0.5 rounded-full font-bold whitespace-nowrap">
               {isLoadingGuardians
                 ? "Syncing..."
                 : `${totalGuardiansCount} Total · ${activeGuardiansCount} Active`}
             </span>
           </div>
-          <button
-            onClick={() => onNavigateTab("circle")}
-            className="text-xs text-secondary font-bold flex items-center gap-0.5 hover:underline"
-          >
-            Circle Feed <span className="material-symbols-outlined text-[16px]">chevron_right</span>
-          </button>
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            {onAddGuardian && (
+              <button
+                onClick={() => {
+                  nativeHaptics.light();
+                  onAddGuardian();
+                }}
+                className="px-2.5 py-1 rounded-full bg-primary/10 dark:bg-primary-container/40 text-primary dark:text-primary-fixed text-[11px] font-bold hover:bg-primary/20 transition-colors flex items-center gap-0.5"
+              >
+                <span className="material-symbols-outlined text-[14px]">person_add</span>
+                <span>Add</span>
+              </button>
+            )}
+            <button
+              onClick={() => onNavigateTab("circle")}
+              className="text-xs text-secondary font-bold flex items-center gap-0.5 hover:underline whitespace-nowrap"
+            >
+              Manage <span className="material-symbols-outlined text-[16px]">chevron_right</span>
+            </button>
+          </div>
         </div>
 
-        {/* Guardian Avatars Horizontal Row / Clean Empty & Loading States */}
+        {/* Guardian List / Clean Empty & Loading States */}
         {isLoadingGuardians ? (
-          <div className="grid grid-cols-4 gap-2 pt-1 animate-pulse">
-            {[1, 2, 3, 4].map((i) => (
+          <div className="space-y-2 pt-1 animate-pulse">
+            {[1, 2].map((i) => (
               <div
                 key={i}
-                className="flex flex-col items-center text-center p-2 rounded-lg bg-surface-container-low/40 dark:bg-surface-container/20 space-y-1.5"
+                className="flex items-center justify-between p-2.5 rounded-xl bg-surface-container-low/40 dark:bg-surface-container/20"
               >
-                <div className="w-11 h-11 rounded-full bg-surface-container-high/60 dark:bg-surface-container/40" />
-                <div className="w-12 h-2.5 rounded bg-surface-container-high/60 dark:bg-surface-container/40" />
-                <div className="w-8 h-2 rounded bg-surface-container-high/40 dark:bg-surface-container/30" />
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-full bg-surface-container-high/60 dark:bg-surface-container/40" />
+                  <div className="space-y-1.5">
+                    <div className="w-28 h-3 rounded bg-surface-container-high/60 dark:bg-surface-container/40" />
+                    <div className="w-20 h-2.5 rounded bg-surface-container-high/40 dark:bg-surface-container/30" />
+                  </div>
+                </div>
+                <div className="w-16 h-5 rounded-full bg-surface-container-high/50 dark:bg-surface-container/40" />
               </div>
             ))}
           </div>
         ) : guardians.length === 0 ? (
           <div
-            onClick={() => onNavigateTab("circle")}
+            onClick={() => (onAddGuardian ? onAddGuardian() : onNavigateTab("circle"))}
             className="flex flex-col sm:flex-row items-center justify-between p-3.5 rounded-xl bg-surface-container-low/50 dark:bg-surface-container/30 border border-dashed border-primary/20 hover:border-primary/40 transition-colors cursor-pointer text-center sm:text-left gap-2.5"
           >
             <div className="flex items-center gap-3">
@@ -503,43 +524,82 @@ export function BentoHomeScreen({
               </div>
               <div>
                 <p className="text-xs font-bold text-on-surface">No Guardians Added Yet</p>
-                <p className="text-[11px] text-on-surface-variant">Add trusted contacts to receive emergency SOS alerts</p>
+                <p className="text-[11px] text-on-surface-variant">
+                  Add trusted contacts to receive emergency SOS alerts
+                </p>
               </div>
             </div>
             <button
               onClick={(e) => {
                 e.stopPropagation();
-                onNavigateTab("circle");
+                if (onAddGuardian) onAddGuardian();
+                else onNavigateTab("circle");
               }}
               className="px-3 py-1.5 rounded-full bg-primary text-white text-xs font-bold shadow-xs hover:bg-primary/90 transition-colors flex-shrink-0"
             >
-              Add Contacts
+              Add Guardian
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-4 gap-2 pt-1">
+          <div className="space-y-2 pt-1">
             {guardians.slice(0, 4).map((g) => {
-              const isActive = g.status === "available" || g.status === "watching";
+              const isActive = g.consentStatus === "verified" || g.status === "available" || g.status === "watching";
+              const isDeclined = g.consentStatus === "declined";
+              const initials = (g.name || "G")
+                .split(/\s+/)
+                .filter(Boolean)
+                .slice(0, 2)
+                .map((p) => p[0].toUpperCase())
+                .join("");
+
               return (
                 <div
                   key={g.id}
                   onClick={() => onNavigateTab("circle")}
-                  className="flex flex-col items-center text-center p-2 rounded-lg bg-surface-container-low/60 dark:bg-surface-container/30 hover:bg-surface-container-low transition-colors cursor-pointer"
+                  className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-surface-container-low/60 dark:bg-surface-container/30 hover:bg-surface-container-low border border-primary/5 hover:border-primary/20 transition-all cursor-pointer"
                 >
-                  <div className="relative mb-1">
-                    <img
-                      src={g.avatar}
-                      alt={g.name}
-                      className="w-11 h-11 rounded-full object-cover ring-2 ring-surface-container-lowest"
-                    />
-                    <span
-                      className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-surface-container-lowest ${
-                        isActive ? "bg-emerald-500" : "bg-zinc-400"
-                      }`}
-                    />
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="relative flex-shrink-0">
+                      {g.avatar ? (
+                        <img
+                          src={g.avatar}
+                          alt={g.name}
+                          className="w-10 h-10 rounded-full object-cover ring-2 ring-surface-container-lowest"
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-full bg-primary/15 dark:bg-primary-container/50 text-primary dark:text-primary-fixed font-bold text-xs flex items-center justify-center ring-2 ring-surface-container-lowest">
+                          {initials}
+                        </div>
+                      )}
+                      <span
+                        className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-surface-container-lowest ${
+                          isActive ? "bg-emerald-500" : isDeclined ? "bg-rose-500" : "bg-amber-500"
+                        }`}
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-xs font-bold text-on-surface truncate">{g.name}</p>
+                        {g.relationship && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-surface-container-high dark:bg-surface-container text-on-surface-variant flex-shrink-0">
+                            {g.relationship}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-on-surface-variant truncate">{g.phone}</p>
+                    </div>
                   </div>
-                  <p className="text-xs font-bold text-on-surface truncate w-full">{g.name}</p>
-                  <p className="text-[10px] text-on-surface-variant truncate w-full">{g.statusText}</p>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap flex-shrink-0 ${
+                      isActive
+                        ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300"
+                        : isDeclined
+                        ? "bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300"
+                        : "bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300"
+                    }`}
+                  >
+                    {isActive ? "Verified" : isDeclined ? "Declined" : "Pending"}
+                  </span>
                 </div>
               );
             })}

@@ -223,11 +223,22 @@ export function EmergencyContactsScreen({
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="relative flex-shrink-0">
-                      <img
-                        src={g.avatar}
-                        alt={g.name}
-                        className="w-12 h-12 rounded-full object-cover ring-2 ring-surface-container-lowest"
-                      />
+                      {g.avatar ? (
+                        <img
+                          src={g.avatar}
+                          alt={g.name}
+                          className="w-12 h-12 rounded-full object-cover ring-2 ring-surface-container-lowest"
+                        />
+                      ) : (
+                        <div className="w-12 h-12 rounded-full bg-primary/15 dark:bg-primary-container/50 text-primary dark:text-primary-fixed font-bold text-sm flex items-center justify-center ring-2 ring-surface-container-lowest">
+                          {(g.name || "G")
+                            .split(/\s+/)
+                            .filter(Boolean)
+                            .slice(0, 2)
+                            .map((p) => p[0].toUpperCase())
+                            .join("")}
+                        </div>
+                      )}
                       <span
                         className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full ring-2 ring-surface-container-lowest ${
                           isVerified ? "bg-emerald-500" : isDeclined ? "bg-rose-500" : "bg-amber-500"

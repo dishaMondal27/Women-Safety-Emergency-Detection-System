@@ -277,18 +277,11 @@ export interface ApiResponse<T> {
    ADAPTERS (Backend Data -> UI Mock Types)
    ========================================================================== */
 
-const AVATAR_FALLBACKS = [
-  "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80",
-  "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80",
-  "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80",
-  "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=200&q=80",
-];
-
 export function adaptContactToGuardian(
   contact: BackendEmergencyContact,
   index: number = 0
 ): Guardian {
-  const avatar = contact.avatarUrl || AVATAR_FALLBACKS[index % AVATAR_FALLBACKS.length];
+  const avatar = contact.avatarUrl || "";
   const consentStatus = contact.consentStatus || "pending";
   const isVerified = consentStatus === "verified";
   const isDeclined = consentStatus === "declined";
@@ -296,11 +289,11 @@ export function adaptContactToGuardian(
   return {
     id: contact.id,
     name: contact.name,
-    relationship: contact.relation || "Emergency Contact",
+    relationship: contact.relation || "Guardian",
     phone: contact.phone,
     avatar,
     status: isVerified ? "available" : "offline",
-    statusText: isVerified ? "Connected" : isDeclined ? "Declined" : "Consent Pending",
+    statusText: isVerified ? "Active" : isDeclined ? "Declined" : "Pending",
     battery: 90,
     distance: "Active Protection",
     streamReady: true,
@@ -593,7 +586,7 @@ export const contactsApi = {
  * 2. NOTIFICATIONS API
  */
 export const notificationsApi = {
-  async getAll(): Promise<{ items: NotificationItem[]; unreadCount: number }> {
+  async getAll(): Promise<{ items: NotificationItem[]; unreadCount: number; error?: string }> {
     try {
       const res = await authenticatedFetch("/api/notifications", { method: "GET" });
       if (!res.ok) throw new Error("Failed to fetch notifications");
@@ -607,12 +600,14 @@ export const notificationsApi = {
       return {
         items: [],
         unreadCount: 0,
+        error: json.message || "Unexpected notifications response",
       };
-    } catch (err) {
+    } catch (err: any) {
       console.warn("[notificationsApi.getAll] error fetching notifications:", err);
       return {
         items: [],
         unreadCount: 0,
+        error: err?.message || "Unable to load notifications",
       };
     }
   },

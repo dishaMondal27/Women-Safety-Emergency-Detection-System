@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
     const filteredNotifications = rawNotifications.filter((n) => {
       if (!isUnlocked) {
         // If notification title, body, or payload contains duress or silent markers, hide it
-        const text = `${n.title || ""} ${n.body || ""} ${JSON.stringify(n.payload || {})}`.toLowerCase();
+        const text = `${n.title || ""} ${n.message || n.body || ""} ${JSON.stringify(n.payload || {})}`.toLowerCase();
         if (text.includes("duress") || text.includes("silent alert") || text.includes("isSilent\":true")) {
           return false;
         }
