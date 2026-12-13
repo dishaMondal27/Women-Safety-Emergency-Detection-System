@@ -11,8 +11,10 @@ export default function OnboardingPage() {
 
   useEffect(() => {
     router.prefetch("/login");
-    router.prefetch("/home");
-  }, [router]);
+    if (isAuthenticated) {
+      router.prefetch("/home");
+    }
+  }, [router, isAuthenticated]);
 
   const handleFinish = () => {
     if (typeof document !== "undefined") {

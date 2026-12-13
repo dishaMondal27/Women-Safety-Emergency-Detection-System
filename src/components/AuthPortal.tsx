@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -56,15 +56,23 @@ export function AuthPortal({ initialMode = "signin" }: AuthPortalProps) {
   >([]);
   const [fillingDemo, setFillingDemo] = useState(false);
 
-  useEffect(() => {
-    router.prefetch("/home");
+  const redirectToHome = useCallback(() => {
+    if (typeof window !== "undefined") {
+      window.location.replace("/home");
+    } else {
+      router.replace("/home");
+    }
   }, [router]);
 
   useEffect(() => {
-    if (isAuthenticated && !showDisclaimer) {
-      router.replace("/home");
+    if (!isAuthenticated || showDisclaimer || isSubmittingRef.current) return;
+    const hasSeenDisclaimer =
+      typeof document !== "undefined" &&
+      document.cookie.includes("saathsure_disclaimer_accepted=true");
+    if (hasSeenDisclaimer) {
+      redirectToHome();
     }
-  }, [isAuthenticated, showDisclaimer, router]);
+  }, [isAuthenticated, showDisclaimer, redirectToHome]);
 
   useEffect(() => {
     if (!isDev) return;
@@ -93,7 +101,7 @@ export function AuthPortal({ initialMode = "signin" }: AuthPortalProps) {
     if (!hasSeenDisclaimer) {
       setShowDisclaimer(true);
     } else {
-      router.replace("/home");
+      redirectToHome();
     }
   };
 
@@ -103,7 +111,7 @@ export function AuthPortal({ initialMode = "signin" }: AuthPortalProps) {
         "saathsure_disclaimer_accepted=true; Path=/; Max-Age=31536000; SameSite=Lax";
     }
     setShowDisclaimer(false);
-    router.replace("/home");
+    redirectToHome();
   };
 
   const handleFillDemoUser = async () => {
