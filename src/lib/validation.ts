@@ -17,7 +17,7 @@ export const registerSchema = z.object({
 });
 
 export const loginSchema = z.object({
-  email: z.string().email("Invalid email address").toLowerCase(),
+  email: z.string().trim().min(1, "Email or phone number is required"),
   password: z.string().min(1, "Password is required"),
 });
 

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth";
+import { generateMedicalToken } from "@/lib/jwt";
 import { medicalProfileSchema } from "@/lib/validation";
 import { memoryMedicalTokens } from "@/lib/store";
 
@@ -23,25 +24,55 @@ export async function GET(req: NextRequest) {
       }),
       prisma.user.findUnique({
         where: { id: userId },
-        select: { name: true, phone: true, email: true },
+        select: { name: true, phone: true, email: true, medicalId: true },
       }),
     ]);
 
-    // Find or generate active short-lived token for QR code
+    const medJson =
+      user?.medicalId && typeof user.medicalId === "object" && !Array.isArray(user.medicalId)
+        ? { ...(user.medicalId as Record<string, any>) }
+        : {};
+
+    // Reuse active non-expired token stored on user.medicalId if present
     let activeToken = "";
-    for (const [t, r] of Array.from(memoryMedicalTokens.entries())) {
-      if (r.userId === userId && !r.revoked && new Date(r.expiresAt) > new Date()) {
-        activeToken = t;
-        break;
-      }
+    const existingExp = medJson.medicalTokenExpiresAt
+      ? new Date(medJson.medicalTokenExpiresAt).getTime()
+      : 0;
+
+    if (
+      typeof medJson.activeMedicalToken === "string" &&
+      medJson.activeMedicalToken &&
+      existingExp > Date.now()
+    ) {
+      activeToken = medJson.activeMedicalToken;
     }
 
     if (!activeToken) {
-      activeToken = crypto.randomBytes(24).toString("hex");
+      const jti = crypto.randomBytes(16).toString("hex");
+      const expiresAt = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
+      activeToken = generateMedicalToken(userId, jti, 48);
+
+      if (user) {
+        await prisma.user
+          .update({
+            where: { id: userId },
+            data: {
+              medicalId: {
+                ...medJson,
+                activeMedicalToken: activeToken,
+                activeMedicalTokenJti: jti,
+                medicalTokenExpiresAt: expiresAt,
+                medicalTokenRevokedAt: null,
+              },
+            },
+          })
+          .catch(() => {});
+      }
+
       memoryMedicalTokens.set(activeToken, {
         token: activeToken,
         userId,
-        expiresAt: new Date(Date.now() + 48 * 3600 * 1000).toISOString(),
+        expiresAt,
         revoked: false,
         createdAt: new Date().toISOString(),
       });
@@ -57,10 +88,35 @@ export async function GET(req: NextRequest) {
       },
     });
   } catch (err: any) {
-    return NextResponse.json(
-      { success: false, message: err?.message || "Failed to fetch medical profile" },
-      { status: 500 }
-    );
+    // Fallback to memoryMedicalTokens if database is unavailable
+    let activeToken = "";
+    for (const [t, r] of Array.from(memoryMedicalTokens.entries())) {
+      if (r.userId === userId && !r.revoked && new Date(r.expiresAt) > new Date()) {
+        activeToken = t;
+        break;
+      }
+    }
+    if (!activeToken) {
+      const jti = crypto.randomBytes(16).toString("hex");
+      activeToken = generateMedicalToken(userId, jti, 48);
+      memoryMedicalTokens.set(activeToken, {
+        token: activeToken,
+        userId,
+        expiresAt: new Date(Date.now() + 48 * 3600 * 1000).toISOString(),
+        revoked: false,
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    return NextResponse.json({
+      success: true,
+      data: {
+        profile: null,
+        userName: auth.user.email.split("@")[0] || "Patient",
+        userPhone: null,
+        token: activeToken,
+      },
+    });
   }
 }
 

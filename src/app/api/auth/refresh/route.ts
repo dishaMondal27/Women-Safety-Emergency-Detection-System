@@ -4,8 +4,10 @@ import { refreshSchema } from "@/lib/validation";
 import {
   generateAccessToken,
   generateRefreshToken,
+  generateUnlockToken,
   hashToken,
   verifyRefreshToken,
+  verifyUnlockToken,
   REFRESH_TOKEN_EXPIRY_DAYS,
 } from "@/lib/jwt";
 import { memoryRefreshTokens } from "@/lib/store";
@@ -106,7 +108,19 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    return NextResponse.json({
+    // Preserve restricted (duress) unlock scope if already set on this session; otherwise grant full scope
+    let fullAccess = true;
+    const existingUnlock = req.cookies.get("saathsure_unlock")?.value;
+    if (existingUnlock) {
+      try {
+        const parsedUnlock = verifyUnlockToken(existingUnlock);
+        if (parsedUnlock.sub === decoded.userId && parsedUnlock.s === 0) {
+          fullAccess = false;
+        }
+      } catch {}
+    }
+
+    const response = NextResponse.json({
       success: true,
       message: "Token refreshed successfully",
       data: {
@@ -115,6 +129,32 @@ export async function POST(req: NextRequest) {
         tokenType: "Bearer",
       },
     });
+
+    response.cookies.set("saathsure_access", newAccessToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: 15 * 60,
+      path: "/",
+    });
+
+    response.cookies.set("saathsure_refresh", newRefreshToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: REFRESH_TOKEN_EXPIRY_DAYS * 24 * 60 * 60,
+      path: "/",
+    });
+
+    response.cookies.set("saathsure_unlock", generateUnlockToken(decoded.userId, fullAccess), {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: REFRESH_TOKEN_EXPIRY_DAYS * 24 * 60 * 60,
+      path: "/",
+    });
+
+    return response;
   } catch (error) {
     return NextResponse.json(
       {

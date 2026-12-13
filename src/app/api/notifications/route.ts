@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { optionalUser } from "@/lib/auth";
+import { requireUser, isFullUnlockSession } from "@/lib/auth";
 import {
   getUserMemoryNotifications,
   memoryNotifications,
@@ -14,11 +14,12 @@ export const runtime = "nodejs";
  * Retrieves all notifications for the user, ordered by most recent
  */
 export async function GET(req: NextRequest) {
+  const auth = requireUser(req);
+  if ("errorResponse" in auth) return auth.errorResponse;
+  const userId = auth.user.userId;
+
   try {
-    const user = optionalUser(req);
-    const userId = user.userId;
-    const { searchParams } = new URL(req.url);
-    const isUnlocked = searchParams.get("unlocked") === "true";
+    const isUnlocked = isFullUnlockSession(req, userId);
 
     let rawNotifications: any[] = [];
 
@@ -67,9 +68,11 @@ export async function GET(req: NextRequest) {
  * Marks notifications as read (either single notification by id or all)
  */
 export async function PATCH(req: NextRequest) {
+  const auth = requireUser(req);
+  if ("errorResponse" in auth) return auth.errorResponse;
+  const userId = auth.user.userId;
+
   try {
-    const user = optionalUser(req);
-    const userId = user.userId;
     const body = await req.json().catch(() => ({}));
     const { notificationId, markAll } = body;
     const now = new Date();
@@ -92,8 +95,8 @@ export async function PATCH(req: NextRequest) {
 
     if (notificationId) {
       try {
-        await prisma.notification.update({
-          where: { id: notificationId },
+        await prisma.notification.updateMany({
+          where: { id: notificationId, userId },
           data: { readAt: now },
         });
       } catch {

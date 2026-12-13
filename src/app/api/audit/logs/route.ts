@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getUserAuditLogs } from "@/lib/store";
+import { requireUser } from "@/lib/auth";
+import { fetchUserAuditLogs } from "@/lib/audit";
 
 export const runtime = "nodejs";
 
@@ -8,9 +9,12 @@ export const runtime = "nodejs";
  * Returns chronological evidence access audit log for authenticated user.
  */
 export async function GET(req: NextRequest) {
+  const auth = requireUser(req);
+  if ("errorResponse" in auth) return auth.errorResponse;
+  const userId = auth.user.userId;
+
   try {
-    const userId = "default-user";
-    const logs = getUserAuditLogs(userId);
+    const logs = await fetchUserAuditLogs(userId);
 
     return NextResponse.json({
       success: true,

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { optionalUser } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import {
   getUserMemoryCheckIns,
   memoryCheckIns,
@@ -17,9 +17,11 @@ export const runtime = "nodejs";
  * Returns current active checkin (if any) and history of past checkins
  */
 export async function GET(req: NextRequest) {
+  const auth = requireUser(req);
+  if ("errorResponse" in auth) return auth.errorResponse;
+  const userId = auth.user.userId;
+
   try {
-    const user = optionalUser(req);
-    const userId = user.userId;
 
     let checkIns: any[] = [];
     try {
@@ -53,9 +55,11 @@ export async function GET(req: NextRequest) {
  * Schedules QStash delayed callback and notifies the optional trusted contact
  */
 export async function POST(req: NextRequest) {
+  const auth = requireUser(req);
+  if ("errorResponse" in auth) return auth.errorResponse;
+  const userId = auth.user.userId;
+
   try {
-    const user = optionalUser(req);
-    const userId = user.userId;
     const body = await req.json();
 
     const durationMinutes = Number(body.durationMinutes) || 15;
@@ -160,9 +164,11 @@ export async function POST(req: NextRequest) {
  * - 'cancel': Cancel checkin
  */
 export async function PATCH(req: NextRequest) {
+  const auth = requireUser(req);
+  if ("errorResponse" in auth) return auth.errorResponse;
+  const userId = auth.user.userId;
+
   try {
-    const user = optionalUser(req);
-    const userId = user.userId;
     const body = await req.json();
     const { checkInId, action, additionalMinutes } = body;
     // action: 'confirm_safe' | 'extend' | 'cancel'
@@ -203,14 +209,17 @@ export async function PATCH(req: NextRequest) {
       let newDueAt = new Date(now.getTime() + extendBy * 60 * 1000);
 
       try {
-        const existing = await prisma.checkIn.findUnique({ where: { id: checkInId } });
-        const baseTime = existing && new Date(existing.dueAt).getTime() > now.getTime()
+        const existing = await prisma.checkIn.findFirst({ where: { id: checkInId, userId } });
+        if (!existing) {
+          return NextResponse.json({ success: false, message: "Check-in not found" }, { status: 404 });
+        }
+        const baseTime = new Date(existing.dueAt).getTime() > now.getTime()
           ? new Date(existing.dueAt).getTime()
           : now.getTime();
         newDueAt = new Date(baseTime + extendBy * 60 * 1000);
 
-        await prisma.checkIn.update({
-          where: { id: checkInId },
+        await prisma.checkIn.updateMany({
+          where: { id: checkInId, userId },
           data: {
             dueAt: newDueAt,
             durationMinutes: { increment: extendBy },

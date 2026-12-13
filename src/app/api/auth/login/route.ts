@@ -5,6 +5,7 @@ import { loginSchema } from "@/lib/validation";
 import {
   generateAccessToken,
   generateRefreshToken,
+  generateUnlockToken,
   hashToken,
   REFRESH_TOKEN_EXPIRY_DAYS,
 } from "@/lib/jwt";
@@ -186,6 +187,14 @@ export async function POST(req: NextRequest) {
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       maxAge: 7 * 24 * 60 * 60, // 7 days
+      path: "/",
+    });
+
+    response.cookies.set("saathsure_unlock", generateUnlockToken(user.id, true), {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: REFRESH_TOKEN_EXPIRY_DAYS * 24 * 60 * 60,
       path: "/",
     });
 

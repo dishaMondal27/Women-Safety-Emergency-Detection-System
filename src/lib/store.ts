@@ -725,44 +725,7 @@ if (!global.__memoryAuditLogs) {
 export function getUserAuditLogs(userId: string): EvidenceAccessAuditLog[] {
   const store = global.__memoryAuditLogs || memoryAuditLogs;
   if (!store.has(userId)) {
-    store.set(userId, [
-      {
-        id: "aud-1",
-        userId,
-        resourceType: "audio_chunk",
-        resourceId: "chunk-0-evt-demo",
-        accessedBy: "Mom (Primary Contact)",
-        accessorRole: "tier1_contact",
-        action: "stream_audio",
-        ipAddress: "152.58.14.92 (Jio, Durgapur)",
-        userAgent: "Mobile Safari (iOS 17.4)",
-        timestamp: new Date(Date.now() - 3600000 * 2).toISOString(),
-      },
-      {
-        id: "aud-2",
-        userId,
-        resourceType: "incident_report",
-        resourceId: "report-evt-demo-pdf",
-        accessedBy: "Disha Sharma (You)",
-        accessorRole: "owner",
-        action: "download_report",
-        ipAddress: "103.21.124.18 (ACT, Kolkata)",
-        userAgent: "SaathSure Native App (Android 14)",
-        timestamp: new Date(Date.now() - 3600000 * 5).toISOString(),
-      },
-      {
-        id: "aud-3",
-        userId,
-        resourceType: "medical_id",
-        resourceId: "medical-qr-token-9f82",
-        accessedBy: "Emergency Paramedic / Responder",
-        accessorRole: "doctor_qr",
-        action: "view_medical",
-        ipAddress: "49.37.192.11 (Airtel, Durgapur)",
-        userAgent: "Chrome Mobile 123.0",
-        timestamp: new Date(Date.now() - 3600000 * 24).toISOString(),
-      },
-    ]);
+    store.set(userId, []);
   }
   return store.get(userId)!;
 }

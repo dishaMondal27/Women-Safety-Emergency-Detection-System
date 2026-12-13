@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import dynamic from "next/dynamic";
 import { TopBar, BottomTabBar } from "@/components/ui/Navigation";
 import { BentoHomeScreen } from "@/components/BentoHomeScreen";
@@ -27,7 +27,7 @@ import { GuardianInviteModal } from "@/components/GuardianInviteModal";
 import { EditProfileModal } from "@/components/EditProfileModal";
 import { nativeHaptics } from "@/lib/native";
 import { useAuth } from "@/lib/auth";
-import { contactsApi, notificationsApi } from "@/lib/api";
+import { contactsApi, notificationsApi, authenticatedFetch } from "@/lib/api";
 import { Guardian } from "@/lib/mock";
 import { useRouter } from "next/navigation";
 
@@ -58,34 +58,34 @@ export default function HomeScreen() {
   const [guardians, setGuardians] = useState<Guardian[] | undefined>(undefined);
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [checkInRemaining, setCheckInRemaining] = useState<number | null>(null);
+  const [activeCheckInId, setActiveCheckInId] = useState<string | null>(null);
+  const [sosConfirming, setSosConfirming] = useState(false);
+  const [sosError, setSosError] = useState<string | null>(null);
+  const [sosBanner, setSosBanner] = useState<{ message: string; shareUrl?: string } | null>(null);
+  const sosTriggerPromiseRef = useRef<Promise<string | null> | null>(null);
+  const sosEventIdRef = useRef<string | null>(null);
 
-  // Timed Check-In Countdown: Triggers existing SOS flow if missed
+  // Hydrate any active check-in from backend on mount
   useEffect(() => {
-    if (checkInRemaining === null) return;
-    if (checkInRemaining <= 0) {
-      setCheckInRemaining(null);
-      setShowCheckInModal(false);
-      nativeHaptics.heavy();
-      setShowSosOverlay(true);
-      return;
-    }
-
-    const timer = setInterval(() => {
-      setCheckInRemaining((prev) => {
-        if (prev === null) return null;
-        if (prev <= 1) {
-          clearInterval(timer);
-          setShowCheckInModal(false);
-          nativeHaptics.heavy();
-          setShowSosOverlay(true);
-          return null;
+    let mounted = true;
+    authenticatedFetch("/api/checkin")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!mounted || !json?.success) return;
+        const active = json.data?.active;
+        if (active && active.dueAt) {
+          const secs = Math.floor((new Date(active.dueAt).getTime() - Date.now()) / 1000);
+          if (secs > 0) {
+            setActiveCheckInId(active.id);
+            setCheckInRemaining(secs);
+          }
         }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [checkInRemaining]);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const loadNotificationsCount = useCallback(async () => {
     try {
@@ -120,15 +120,168 @@ export default function HomeScreen() {
   const userPhone = user?.phone || null;
   const userAvatar = (user?.medicalId as any)?.avatarUrl || undefined;
 
-  const handleTriggerSos = () => {
-    nativeHaptics.heavy();
-    setShowSosOverlay(true);
-  };
+  const captureQuickTelemetry = useCallback(async () => {
+    let latitude: number | undefined;
+    let longitude: number | undefined;
+    let batteryLevel: number | undefined;
 
-  const handleCancelSos = () => {
+    if (typeof navigator !== "undefined") {
+      if (navigator.geolocation) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, 1500);
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              clearTimeout(timer);
+              latitude = pos.coords.latitude;
+              longitude = pos.coords.longitude;
+              resolve();
+            },
+            () => {
+              clearTimeout(timer);
+              resolve();
+            },
+            { enableHighAccuracy: true, timeout: 1400, maximumAge: 10000 }
+          );
+        });
+      }
+      if ("getBattery" in navigator) {
+        try {
+          const bat = await (navigator as any).getBattery();
+          batteryLevel = Math.round(bat.level * 100);
+        } catch {}
+      }
+    }
+
+    return { latitude, longitude, batteryLevel };
+  }, []);
+
+  const handleTriggerSos = useCallback(
+    (triggerType?: unknown) => {
+      const resolvedType =
+        typeof triggerType === "string" && triggerType.trim()
+          ? triggerType
+          : "HOLD_TO_CONFIRM_3S";
+      nativeHaptics.heavy();
+      setSosError(null);
+      setSosConfirming(false);
+      setShowSosOverlay(true);
+
+      const triggerPromise = (async (): Promise<string | null> => {
+        try {
+          const telemetry = await captureQuickTelemetry();
+          const res = await authenticatedFetch("/api/sos/trigger", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...telemetry,
+              triggerType: resolvedType,
+            }),
+          });
+          const json = await res.json().catch(() => ({}));
+          const evtId = json?.data?.emergencyEvent?.id || null;
+          if (!res.ok || !evtId) {
+            setSosError(json?.message || "Failed to register SOS on server.");
+            return null;
+          }
+          sosEventIdRef.current = evtId;
+          return evtId;
+        } catch {
+          setSosError("Network error contacting SOS service.");
+          return null;
+        }
+      })();
+
+      sosTriggerPromiseRef.current = triggerPromise;
+    },
+    [captureQuickTelemetry]
+  );
+
+  // Timed Check-In Countdown: Triggers real SOS flow if missed
+  useEffect(() => {
+    if (checkInRemaining === null) return;
+    if (checkInRemaining <= 0) {
+      setCheckInRemaining(null);
+      setActiveCheckInId(null);
+      setShowCheckInModal(false);
+      handleTriggerSos("MISSED_CHECKIN");
+      return;
+    }
+
+    const timer = setInterval(() => {
+      setCheckInRemaining((prev) => {
+        if (prev === null) return null;
+        if (prev <= 1) return 0;
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [checkInRemaining, handleTriggerSos]);
+
+  const handleConfirmSos = useCallback(async () => {
+    setSosConfirming(true);
+    setSosError(null);
+    try {
+      let eventId = sosEventIdRef.current;
+      if (!eventId && sosTriggerPromiseRef.current) {
+        eventId = await sosTriggerPromiseRef.current;
+      }
+      if (!eventId) {
+        setSosError("Could not confirm SOS: missing event ID.");
+        setSosConfirming(false);
+        return;
+      }
+
+      const res = await authenticatedFetch("/api/sos/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ eventId }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        setSosError(json?.message || "Failed to dispatch emergency alerts.");
+        setSosConfirming(false);
+        return;
+      }
+
+      setShowSosOverlay(false);
+      sosEventIdRef.current = null;
+      sosTriggerPromiseRef.current = null;
+      setSosBanner({
+        message: "Emergency SOS dispatched to your safety circle.",
+        shareUrl: json?.data?.shareUrl,
+      });
+      loadNotificationsCount();
+    } catch {
+      setSosError("Network error confirming SOS.");
+    } finally {
+      setSosConfirming(false);
+    }
+  }, [loadNotificationsCount]);
+
+  const handleCancelSos = useCallback(async () => {
     nativeHaptics.medium();
     setShowSosOverlay(false);
-  };
+    try {
+      let eventId = sosEventIdRef.current;
+      if (!eventId && sosTriggerPromiseRef.current) {
+        eventId = await sosTriggerPromiseRef.current;
+      }
+      if (eventId) {
+        await authenticatedFetch("/api/sos/cancel", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            eventId,
+            reason: "User marked as false alarm during grace countdown",
+          }),
+        });
+      }
+    } catch {}
+    sosEventIdRef.current = null;
+    sosTriggerPromiseRef.current = null;
+    setSosError(null);
+  }, []);
 
   const handleSignOut = async () => {
     await signOut();
@@ -150,7 +303,9 @@ export default function HomeScreen() {
       });
 
       if (!res.success) {
-        alert(res.error || "Failed to add emergency contact. Please check details and try again.");
+        setSosBanner({
+          message: res.error || "Failed to add emergency contact. Please check details and try again.",
+        });
         return;
       }
 
@@ -169,7 +324,9 @@ export default function HomeScreen() {
         });
       }
     } catch (err: any) {
-      alert(err.message || "An unexpected error occurred while saving the guardian.");
+      setSosBanner({
+        message: err.message || "An unexpected error occurred while saving the guardian.",
+      });
     }
   };
 
@@ -187,6 +344,24 @@ export default function HomeScreen() {
 
       {/* Main Tab Screen View */}
       <main className="flex-1 w-full pt-16 pb-24 overflow-x-hidden">
+        {sosBanner && (
+          <div className="mx-4 mt-3 p-3 rounded-xl bg-rose-600 text-white text-xs flex items-center justify-between gap-2 shadow-md">
+            <div className="flex-1">
+              <p className="font-bold">{sosBanner.message}</p>
+              {sosBanner.shareUrl && (
+                <p className="text-[11px] text-rose-100 truncate">
+                  Live Link: {sosBanner.shareUrl}
+                </p>
+              )}
+            </div>
+            <button
+              onClick={() => setSosBanner(null)}
+              className="px-2 py-1 rounded-lg bg-white/20 hover:bg-white/30 font-semibold"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
         {activeTab === "home" && (
           <BentoHomeScreen
             userName={userName}
@@ -246,11 +421,11 @@ export default function HomeScreen() {
       {showSosOverlay && (
         <SosConfirmationOverlay
           onCancel={handleCancelSos}
-          onEscalateNow={() => {
-            alert("Live coordinates & discrete audio streamed to 4 guardians!");
-            setShowSosOverlay(false);
-          }}
+          onEscalateNow={handleConfirmSos}
           countdownSeconds={5}
+          guardiansCount={guardians?.length ?? 0}
+          isConfirming={sosConfirming}
+          error={sosError}
         />
       )}
 
@@ -273,15 +448,54 @@ export default function HomeScreen() {
       <SafetyCheckInModal
         isOpen={showCheckInModal}
         onClose={() => setShowCheckInModal(false)}
-        onTriggerSos={handleTriggerSos}
+        onTriggerSos={() => handleTriggerSos("CHECKIN_MANUAL_SOS")}
         checkInRemaining={checkInRemaining}
-        onStartCheckIn={(minutes) => {
+        onStartCheckIn={async (minutes) => {
+          const res = await authenticatedFetch("/api/checkin", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ durationMinutes: minutes, activityName: "Timed Safety Check-In" }),
+          });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok || !json.success) {
+            throw new Error(json?.message || "Failed to start check-in");
+          }
+          setActiveCheckInId(json.data?.id || null);
           setCheckInRemaining(minutes * 60);
+          loadNotificationsCount();
         }}
-        onCancelCheckIn={() => {
+        onCancelCheckIn={async () => {
+          if (activeCheckInId) {
+            const res = await authenticatedFetch("/api/checkin", {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ checkInId: activeCheckInId, action: "confirm_safe" }),
+            });
+            const json = await res.json().catch(() => ({}));
+            if (!res.ok || !json.success) {
+              throw new Error(json?.message || "Failed to confirm safe check-in");
+            }
+          }
+          setActiveCheckInId(null);
           setCheckInRemaining(null);
+          loadNotificationsCount();
         }}
-        onExtendCheckIn={(extraMinutes) => {
+        onExtendCheckIn={async (extraMinutes) => {
+          if (activeCheckInId) {
+            const res = await authenticatedFetch("/api/checkin", {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                checkInId: activeCheckInId,
+                action: "extend",
+                additionalMinutes: extraMinutes,
+              }),
+            });
+            const json = await res.json().catch(() => ({}));
+            if (!res.ok || !json.success) {
+              throw new Error(json?.message || "Failed to extend check-in");
+            }
+          }
           setCheckInRemaining((prev) => (prev ?? 0) + extraMinutes * 60);
         }}
       />

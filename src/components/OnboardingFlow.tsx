@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { authenticatedFetch } from "@/lib/api";
 import {
   DndContext,
   closestCenter,
@@ -106,11 +107,10 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
       // Persist to backend PATCH /api/contacts/reorder
       try {
         setIsSavingReorder(true);
-        await fetch("/api/contacts/reorder", {
+        await authenticatedFetch("/api/contacts/reorder", {
           method: "PATCH",
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${localStorage.getItem("saathsure_token") || "mock-token"}`,
           },
           body: JSON.stringify({
             orderedIds: reordered.map((c) => c.id),

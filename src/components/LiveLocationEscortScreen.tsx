@@ -176,12 +176,8 @@ export function LiveLocationEscortScreen({
     if (!mapContainerRef.current) return;
 
     if (!mapInstanceRef.current) {
-      const initialCenter: [number, number] = userCoords
-        ? [userCoords.latitude, userCoords.longitude]
-        : [22.5726, 88.3639]; // Default Kolkata region if loading
-
       const map = L.map(mapContainerRef.current, {
-        center: initialCenter,
+        center: [22.5726, 88.3639], // Default Kolkata region until GPS fix arrives
         zoom: 15,
         zoomControl: false,
         attributionControl: true,
@@ -197,9 +193,7 @@ export function LiveLocationEscortScreen({
       // Safe layer group for nearby verified safe zones (Police, Hospitals)
       const safeGroup = L.layerGroup();
       safeLayerGroupRef.current = safeGroup;
-      if (safeLayerVisible) {
-        safeGroup.addTo(map);
-      }
+      safeGroup.addTo(map);
 
       mapInstanceRef.current = map;
     }
@@ -376,9 +370,12 @@ export function LiveLocationEscortScreen({
   };
 
   // 8. Calculate Real Route via OSRM (Open Source Routing Machine)
+  const userLat = userCoords?.latitude;
+  const userLng = userCoords?.longitude;
+
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!map || !userCoords || !selectedDestination) {
+    if (!map || userLat === undefined || userLng === undefined || !selectedDestination) {
       setRouteInfo(null);
       if (routePolylineRef.current) {
         routePolylineRef.current.remove();
@@ -391,8 +388,8 @@ export function LiveLocationEscortScreen({
       return;
     }
 
-    const startLng = userCoords.longitude;
-    const startLat = userCoords.latitude;
+    const startLng = userLng;
+    const startLat = userLat;
     const endLng = selectedDestination.lng;
     const endLat = selectedDestination.lat;
 
@@ -510,7 +507,7 @@ export function LiveLocationEscortScreen({
       .finally(() => {
         setIsCalculatingRoute(false);
       });
-  }, [userCoords?.latitude, userCoords?.longitude, selectedDestination, travelMode]);
+  }, [userLat, userLng, selectedDestination, travelMode]);
 
   // Recenter map on user
   const handleRecenter = () => {

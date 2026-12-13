@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { optionalUser } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import { memoryDeviceTokens } from "@/lib/store";
 import { z } from "zod";
 
@@ -16,9 +16,11 @@ const DeviceTokenSchema = z.object({
  * Registers or updates a device token (FCM / WebPush) for the authenticated user
  */
 export async function POST(req: NextRequest) {
+  const auth = requireUser(req);
+  if ("errorResponse" in auth) return auth.errorResponse;
+  const userId = auth.user.userId;
+
   try {
-    const user = optionalUser(req);
-    const userId = user.userId;
 
     const body = await req.json();
     const parsed = DeviceTokenSchema.safeParse(body);
@@ -94,9 +96,11 @@ export async function POST(req: NextRequest) {
  * Lists registered device tokens for the user
  */
 export async function GET(req: NextRequest) {
+  const auth = requireUser(req);
+  if ("errorResponse" in auth) return auth.errorResponse;
+  const userId = auth.user.userId;
+
   try {
-    const user = optionalUser(req);
-    const userId = user.userId;
 
     try {
       const tokens = await prisma.deviceToken.findMany({

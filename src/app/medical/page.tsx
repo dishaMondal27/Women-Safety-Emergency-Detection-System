@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import { useAuth } from "@/lib/auth";
+import { authenticatedFetch } from "@/lib/api";
 import { nativeHaptics } from "@/lib/native";
 import { Loader2 } from "lucide-react";
 
@@ -58,7 +59,7 @@ export default function MedicalIdPage() {
       setLoading(true);
       setError(null);
 
-      const res = await fetch("/api/medical");
+      const res = await authenticatedFetch("/api/medical");
       if (!res.ok) {
         if (res.status === 401) {
           router.replace("/login");
@@ -131,7 +132,7 @@ export default function MedicalIdPage() {
         shareConsent,
       };
 
-      const res = await fetch("/api/medical", {
+      const res = await authenticatedFetch("/api/medical", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),

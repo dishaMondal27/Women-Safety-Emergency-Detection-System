@@ -1,11 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { checkAndEscalate } from "@/lib/alerts";
+import { checkAndEscalate, retryContactAlert } from "@/lib/alerts";
 import { memoryRichEmergencyEvents } from "@/lib/store";
 
 export const runtime = "nodejs";
 
-const CRON_SECRET = process.env.CRON_SECRET || "saathsure-cron-secret-2026";
+const DEV_CRON_FALLBACK = "saathsure-dev-cron-secret";
+
+function getCronSecret(): string | null {
+  if (process.env.CRON_SECRET) return process.env.CRON_SECRET;
+  if (process.env.NODE_ENV !== "production") return DEV_CRON_FALLBACK;
+  return null;
+}
 
 /**
  * GET /api/cron/tick
@@ -14,8 +20,9 @@ const CRON_SECRET = process.env.CRON_SECRET || "saathsure-cron-secret-2026";
  * and retries failed SMS/calls with exponential backoff up to 3 times.
  */
 export async function GET(req: NextRequest) {
+  const cronSecret = getCronSecret();
   const authHeader = req.headers.get("authorization");
-  if (!authHeader || authHeader !== `Bearer ${CRON_SECRET}`) {
+  if (!cronSecret || !authHeader || authHeader !== `Bearer ${cronSecret}`) {
     return NextResponse.json({ success: false, message: "Unauthorized CRON request" }, { status: 401 });
   }
 
@@ -75,25 +82,19 @@ export async function GET(req: NextRequest) {
       // Memory fallback check
     }
 
-    // 3. Retry failed alerts up to 3 times with backoff
+    // 3. Retry failed alerts up to 3 times by actually re-dispatching them
     try {
       const failedAlerts = await prisma.contactAlert.findMany({
         where: {
           status: "failed",
           retryCount: { lt: 3 },
         },
+        take: 25,
       });
 
       for (const alert of failedAlerts) {
-        console.log(`[Cron:BackupSweep] Retrying failed alert ${alert.id} (Attempt ${alert.retryCount + 1}/3)`);
-        await prisma.contactAlert.update({
-          where: { id: alert.id },
-          data: {
-            retryCount: { increment: 1 },
-            status: "sent",
-            sentAt: now,
-          },
-        });
+        console.log(`[Cron:BackupSweep] Re-dispatching failed alert ${alert.id} (Attempt ${alert.retryCount + 1}/3)`);
+        await retryContactAlert(alert.id);
         retriedAlertsCount++;
       }
     } catch {

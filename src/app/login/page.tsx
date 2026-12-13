@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
@@ -10,7 +10,7 @@ import { Loader2 } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { signIn, isLoading: authLoading } = useAuth();
+  const { signIn } = useAuth();
 
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -18,13 +18,57 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [showDisclaimer, setShowDisclaimer] = useState(false);
+  const [showForgotNotice, setShowForgotNotice] = useState(false);
+  const [devUsers, setDevUsers] = useState<
+    Array<{ id: string; name: string; email: string; phone?: string | null }>
+  >([]);
+  const [fillingDemo, setFillingDemo] = useState(false);
   const isSubmittingRef = useRef(false);
+  const isDev = process.env.NODE_ENV !== "production";
+
+  useEffect(() => {
+    if (!isDev) return;
+    fetch("/api/auth/dev-users")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (json?.success && Array.isArray(json.data)) {
+          setDevUsers(json.data);
+        }
+      })
+      .catch(() => {});
+  }, [isDev]);
+
+  const handleFillDemoUser = async () => {
+    if (fillingDemo || submitting) return;
+    setError(null);
+    setFillingDemo(true);
+    try {
+      const res = await fetch("/api/auth/dev-users", { method: "POST" });
+      const json = await res.json();
+      if (res.ok && json?.success && json?.data) {
+        setIdentifier(json.data.email);
+        setPassword(json.data.password);
+        if (
+          json.data.user &&
+          !devUsers.some((u) => u.email === json.data.user.email)
+        ) {
+          setDevUsers((prev) => [json.data.user, ...prev]);
+        }
+      } else {
+        setError(json?.message || "Could not load demo user");
+      }
+    } catch {
+      setError("Failed to prepare demo user");
+    } finally {
+      setFillingDemo(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     // Prevent double submission synchronously at event level
-    if (isSubmittingRef.current || submitting || authLoading) {
+    if (isSubmittingRef.current || submitting) {
       return;
     }
 
@@ -46,13 +90,10 @@ export default function LoginPage() {
     try {
       const trimmedId = identifier.trim();
       const isEmail = trimmedId.includes("@");
-      const normalizedEmail = isEmail
-        ? trimmedId.toLowerCase()
-        : `${trimmedId.replace(/\D/g, "")}@saathsure.app`;
 
       const res = await signIn({
-        email: normalizedEmail,
-        phone: trimmedId,
+        email: isEmail ? trimmedId.toLowerCase() : undefined,
+        phone: isEmail ? undefined : trimmedId,
         password,
       });
 
@@ -124,7 +165,7 @@ export default function LoginPage() {
                 type="text"
                 id="login-identifier"
                 required
-                disabled={submitting || authLoading}
+                disabled={submitting}
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 placeholder="ananya@saathsure.app or +91 9876543210"
@@ -140,13 +181,18 @@ export default function LoginPage() {
               </label>
               <button
                 type="button"
-                disabled={submitting || authLoading}
-                onClick={() => alert("Password reset link will be sent to your registered contact.")}
+                disabled={submitting}
+                onClick={() => setShowForgotNotice((prev) => !prev)}
                 className="text-[11px] font-semibold text-primary dark:text-primary-fixed hover:underline disabled:opacity-50"
               >
                 Forgot password?
               </button>
             </div>
+            {showForgotNotice && (
+              <div className="mb-2 p-2.5 rounded-xl bg-surface-container-low dark:bg-surface-container border border-outline-variant/40 text-[11px] text-on-surface-variant">
+                Automated email/SMS password recovery is not configured yet. Sign up with a new account or ask your administrator to reset your credentials.
+              </div>
+            )}
             <div className="relative">
               <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-[18px] text-on-surface-variant">
                 lock
@@ -155,7 +201,7 @@ export default function LoginPage() {
                 type={showPassword ? "text" : "password"}
                 id="login-password"
                 required
-                disabled={submitting || authLoading}
+                disabled={submitting}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"
@@ -163,7 +209,7 @@ export default function LoginPage() {
               />
               <button
                 type="button"
-                disabled={submitting || authLoading}
+                disabled={submitting}
                 onClick={() => setShowPassword(!showPassword)}
                 className="absolute right-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface disabled:opacity-50"
               >
@@ -176,11 +222,11 @@ export default function LoginPage() {
 
           <button
             type="submit"
-            disabled={submitting || authLoading}
+            disabled={submitting}
             id="login-submit-btn"
             className="w-full h-12 rounded-full bg-primary-container disabled:opacity-50 text-white font-bold text-sm shadow-md active:scale-95 transition-all flex items-center justify-center gap-2 mt-4"
           >
-            {submitting || authLoading ? (
+            {submitting ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin text-white" />
                 <span>Signing in...</span>
@@ -205,6 +251,49 @@ export default function LoginPage() {
             </Link>
           </p>
         </div>
+
+        {isDev && (
+          <div className="mt-5 p-3.5 rounded-2xl bg-surface-container-low dark:bg-surface-container border border-outline-variant/40 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
+                Quick Fill User (Dev)
+              </span>
+              <button
+                type="button"
+                onClick={handleFillDemoUser}
+                disabled={fillingDemo || submitting}
+                className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-primary/10 text-primary dark:bg-primary-container/30 dark:text-primary-fixed hover:bg-primary/20 disabled:opacity-50 transition-colors"
+              >
+                {fillingDemo ? "Preparing..." : "Fill Demo User"}
+              </button>
+            </div>
+
+            {devUsers.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {devUsers.map((u) => (
+                  <button
+                    key={u.id}
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => {
+                      setError(null);
+                      setIdentifier(u.email);
+                    }}
+                    title={u.phone ? `${u.email} • ${u.phone}` : u.email}
+                    className="text-left px-2.5 py-1 rounded-lg bg-surface dark:bg-[#1E142B] border border-outline-variant/30 hover:border-primary/50 text-[11px] transition-colors"
+                  >
+                    <span className="font-semibold text-on-surface block leading-tight">
+                      {u.name}
+                    </span>
+                    <span className="text-[10px] text-on-surface-variant block leading-tight">
+                      {u.email}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Footer Info */}

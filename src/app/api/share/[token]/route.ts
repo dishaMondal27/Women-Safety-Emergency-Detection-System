@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
-import { memoryShareLinks, memoryUserLocations, ShareLinkRecord } from "@/lib/store";
+import { memoryShareLinks, memoryUserLocations, memoryUsers, ShareLinkRecord } from "@/lib/store";
 import { rateLimit, getClientIp } from "@/lib/rateLimit";
 
 export const runtime = "nodejs";
@@ -43,7 +43,9 @@ export async function GET(
       },
     });
     if (dbRecord) shareRecord = dbRecord as any;
-  } catch {
+  } catch {}
+
+  if (!shareRecord) {
     shareRecord = memoryShareLinks.get(tokenHash) || null;
   }
 
@@ -90,23 +92,67 @@ export async function GET(
     );
   }
 
-  const loc = memoryUserLocations.get(shareRecord.userId) || {
-    latest: {
-      latitude: 23.5204,
-      longitude: 87.3119,
-      accuracy: 4,
-      address: "Bani Pur, Durgapur, West Bengal India - 713212",
-      batteryLevel: 86,
-      timestamp: new Date().toISOString(),
-    },
-    history: [],
-  };
+  let loc = memoryUserLocations.get(shareRecord.userId);
+  if (!loc) {
+    try {
+      const pings = await prisma.locationPing.findMany({
+        where: { userId: shareRecord.userId },
+        orderBy: { timestamp: "desc" },
+        take: 10,
+      });
+      if (pings.length > 0) {
+        const mapped = pings.map((p) => ({
+          latitude: p.latitude,
+          longitude: p.longitude,
+          accuracy: p.accuracy ?? 10,
+          speed: p.speed ?? 0,
+          address: "Live GPS Telemetry",
+          timestamp: p.timestamp.toISOString(),
+        }));
+        loc = { latest: mapped[0], history: mapped };
+      }
+    } catch {}
+  }
+
+  if (!loc) {
+    loc = {
+      latest: {
+        latitude: 23.5204,
+        longitude: 87.3119,
+        accuracy: 4,
+        address: "Waiting for live GPS signal...",
+        batteryLevel: 86,
+        timestamp: new Date().toISOString(),
+      },
+      history: [],
+    };
+  }
+
+  let userName = (shareRecord as any).user?.name || "";
+  if (!userName) {
+    try {
+      const dbUser = await prisma.user.findUnique({
+        where: { id: shareRecord.userId },
+        select: { name: true },
+      });
+      if (dbUser?.name) userName = dbUser.name;
+    } catch {}
+  }
+  if (!userName) {
+    for (const u of Array.from(memoryUsers.values())) {
+      if (u.id === shareRecord.userId && u.name) {
+        userName = u.name;
+        break;
+      }
+    }
+  }
+  if (!userName) userName = "SaathSure User";
 
   return NextResponse.json({
     success: true,
     data: {
       active: true,
-      userName: "Disha Sharma",
+      userName,
       location: loc.latest,
       history: loc.history.slice(0, 10),
       expiresAt: shareRecord.expiresAt,

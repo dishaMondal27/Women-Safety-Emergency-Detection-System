@@ -164,7 +164,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       setIsLoading(true);
 
-      const email = credentials.email?.trim().toLowerCase() || "";
+      const rawIdentifier = (credentials.phone || credentials.email || "").trim();
+      const email = rawIdentifier.includes("@")
+        ? rawIdentifier.toLowerCase()
+        : rawIdentifier;
       const password = credentials.password || credentials.pin || "";
 
       // Ensure mock user cookie is purged

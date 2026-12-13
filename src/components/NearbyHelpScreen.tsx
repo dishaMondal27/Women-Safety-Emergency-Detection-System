@@ -92,14 +92,22 @@ export function NearbyHelpScreen() {
         <div className="absolute top-3 left-3 bg-surface-container-lowest/90 dark:bg-[#1E1329]/90 backdrop-blur-md px-3 py-1 rounded-full shadow-md flex items-center gap-1.5">
           <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
           <span className="text-[11px] font-bold text-primary dark:text-primary-fixed">
-            4 Shelters within 2km
+            {filteredHavens.length} Verified Safe {filteredHavens.length === 1 ? "Spot" : "Spots"} nearby
           </span>
         </div>
       </div>
 
       {/* Haven Cards */}
       <div className="space-y-3">
-        {filteredHavens.map((h) => (
+        {filteredHavens.length === 0 ? (
+          <div className="bg-surface-container-lowest dark:bg-[#1E1329] rounded-xl p-6 text-center space-y-1 border border-primary/10">
+            <p className="text-sm font-bold text-on-surface">No Safe Spots Found</p>
+            <p className="text-xs text-on-surface-variant">
+              Try switching filters or enabling location permissions to discover nearby shelters and police desks.
+            </p>
+          </div>
+        ) : (
+          filteredHavens.map((h) => (
           <div
             key={h.id}
             className="bg-surface-container-lowest dark:bg-[#1E1329] rounded-xl p-4 shadow-sm border border-primary/10 space-y-2.5"
@@ -146,7 +154,8 @@ export function NearbyHelpScreen() {
               </a>
             </div>
           </div>
-        ))}
+          ))
+        )}
       </div>
     </div>
   );

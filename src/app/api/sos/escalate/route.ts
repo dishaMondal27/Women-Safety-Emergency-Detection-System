@@ -17,8 +17,14 @@ export async function POST(req: NextRequest) {
     const rawBody = await req.text();
     const signature = req.headers.get("upstash-signature");
 
-    // Verify QStash Signature if keys configured
-    if (currentKey && signature) {
+    // Verify QStash Signature whenever configured or in production
+    if (currentKey || process.env.NODE_ENV === "production") {
+      if (!currentKey || !signature) {
+        return NextResponse.json(
+          { success: false, message: "Missing QStash signature or signing key" },
+          { status: 403 }
+        );
+      }
       const receiver = new Receiver({
         currentSigningKey: currentKey,
         nextSigningKey: nextKey || currentKey,

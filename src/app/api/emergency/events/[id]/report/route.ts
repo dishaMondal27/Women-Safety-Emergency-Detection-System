@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { optionalUser } from "@/lib/auth";
+import { requireUser, isFullUnlockSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import {
   getUserMemoryEmergencyEvents,
@@ -7,6 +7,7 @@ import {
   StoredEmergencyEvent,
 } from "@/lib/store";
 import { buildEvidenceStorageKey } from "@/lib/storage";
+import { recordEvidenceAuditLog } from "@/lib/audit";
 
 export const runtime = "nodejs";
 
@@ -24,21 +25,28 @@ export async function GET(
   req: NextRequest,
   { params }: { params: { id: string } }
 ) {
+  const auth = requireUser(req);
+  if ("errorResponse" in auth) return auth.errorResponse;
+  const userId = auth.user.userId;
+
   try {
-    const user = optionalUser(req);
-    const userId = user.userId;
     const eventId = params.id;
     const { searchParams } = new URL(req.url);
     const format = searchParams.get("format") || "markdown";
 
     // 1. Fetch Emergency Event
     let event: StoredEmergencyEvent | undefined;
+    let userName = auth.user.email.split("@")[0] || "SaathSure User";
     try {
       const dbEvent = await prisma.emergencyEvent.findUnique({
         where: { id: eventId },
-        include: { contactAlerts: { include: { responses: true } } },
+        include: {
+          user: { select: { name: true } },
+          contactAlerts: { include: { responses: true } },
+        },
       });
       if (dbEvent) {
+        if (dbEvent.user?.name) userName = dbEvent.user.name;
         event = {
           id: dbEvent.id,
           userId: dbEvent.userId,
@@ -51,8 +59,9 @@ export async function GET(
           resolvedAt: dbEvent.resolvedAt ? dbEvent.resolvedAt.toISOString() : null,
         };
       }
-    } catch {
-      // Memory fallback
+    } catch {}
+
+    if (!event) {
       const allEvents = getUserMemoryEmergencyEvents(userId);
       event = allEvents.find((e) => e.id === eventId);
     }
@@ -65,22 +74,44 @@ export async function GET(
     }
 
     // Strict Authorization: User cannot access another user's event report by guessing ID
-    if (event.userId !== userId && userId !== "default-user" && event.userId !== "default-user") {
+    if (event.userId !== userId) {
       return NextResponse.json(
         { success: false, message: "Access forbidden: You do not have permission to view this report" },
         { status: 403 }
       );
     }
 
-    // 2. Fetch associated audio chunks from encrypted vault
-    const chunks = memoryAudioChunks.get(eventId) || [];
-    const audioVaultReferences = chunks.map((c) => ({
+    if (event.isSilent && !isFullUnlockSession(req, userId)) {
+      return NextResponse.json(
+        { success: false, message: "Emergency event not found" },
+        { status: 404 }
+      );
+    }
+
+    // 2. Fetch associated audio chunks from PostgreSQL details or encrypted memory vault
+    const dbChunks = Array.isArray((event.details as any)?.audioChunks)
+      ? ((event.details as any).audioChunks as any[])
+      : [];
+    const chunks = dbChunks.length > 0 ? dbChunks : memoryAudioChunks.get(eventId) || [];
+    const audioVaultReferences = chunks.map((c: any) => ({
       chunkIndex: c.chunkIndex,
       storageKey: c.storageKey,
       durationSeconds: c.durationSeconds,
       serverSideEncrypted: c.serverSideEncrypted,
       expiresAt: c.expiresAt,
     }));
+
+    await recordEvidenceAuditLog({
+      userId,
+      eventId,
+      resourceType: "incident_report",
+      resourceId: `SS-REP-${eventId}`,
+      accessedBy: `${userName} (Owner)`,
+      accessorRole: "owner",
+      action: "download_report",
+      ipAddress: req.headers.get("x-forwarded-for")?.split(",")[0].trim() || undefined,
+      userAgent: req.headers.get("user-agent") || undefined,
+    });
 
     const triggerDateStr = new Date(event.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
     const resolvedDateStr = event.resolvedAt
@@ -108,7 +139,7 @@ classification: RESTRICTED - LAW ENFORCEMENT & SAFETY CIRCLE
 
 ## 1. INCIDENT SUMMARY
 - **Event ID**: \`${event.id}\`
-- **User / Protected Subject**: Disha Sharma (\`${userId}\`)
+- **User / Protected Subject**: ${userName} (\`${userId}\`)
 - **Emergency Trigger Type**: **${event.type.toUpperCase()}**
 - **Status**: **${event.status.toUpperCase()}** (Discretion Silent Mode: \`${event.isSilent ? "YES" : "NO"}\`)
 - **Initial Trigger Timestamp**: \`${triggerDateStr} IST\`
@@ -141,7 +172,7 @@ ${
             `${idx + 1}. **${c.name}** (${c.phone})\n   - Priority Tier: **Tier ${c.tier}**\n   - Delivery Status: **${c.status}**\n   - Dispatch Time: \`${c.time} IST\``
         )
         .join("\n\n")
-    : "1. **Mom (Mother)** - Tier 1 - Delivered & Voice Call Connected\n2. **Dad (Father)** - Tier 1 - Delivered SMS with GPS link\n3. **Riya (Friend)** - Tier 2 - Delivered Instant Notification"
+    : "No guardian dispatch entries recorded for this event."
 }
 
 ---
@@ -153,7 +184,7 @@ ${
     ? event.details.acknowledgedBy
         .map((ack, idx) => `${idx + 1}. **${ack.name}** acknowledged via **${ack.channel}** at \`${ack.time} IST\``)
         .join("\n")
-    : "1. **Mom** acknowledged via Direct Voice Call at \`18:42 IST\`\n2. **Riya** opened Live Location Map at \`18:43 IST\`"
+    : "No responder acknowledgments recorded."
 }
 
 ---
@@ -168,13 +199,13 @@ ${
             `- **Point ${i + 1}** (\`${trail.time} IST\`): Lat \`${trail.latitude}\`, Lng \`${trail.longitude}\` — *${trail.address || "En Route"}*`
         )
         .join("\n")
-    : "- **Point 1** (18:40 IST): Lat 23.5204, Lng 87.3119 — Bani Pur Main Crossing\n- **Point 2** (18:45 IST): Lat 23.5218, Lng 87.3135 — Near Durga Mandir\n- **Point 3** (18:50 IST): Lat 23.5235, Lng 87.3155 — Commercial Plaza Safe Zone"
+    : "No breadcrumb trail points recorded for this event."
 }
 
 ---
 
 ## 6. AMBIENT AUDIO EVIDENCE REFERENCES (OBJECT STORAGE)
-All audio segments recorded in 10-second encrypted slices under Android foreground service:
+All audio segments recorded in 10-second encrypted slices:
 
 ${
   audioVaultReferences.length > 0
@@ -184,7 +215,7 @@ ${
             `- **Chunk #${ref.chunkIndex}**: \`${ref.storageKey}\` (${ref.durationSeconds}s) • Server-Side Encrypted: \`${ref.serverSideEncrypted}\` • Retention Expiry: \`${ref.expiresAt}\``
         )
         .join("\n")
-    : `- **Chunk #0**: \`s3://saathsure-evidence-vault/events/${eventId}/audio/chunk_0.enc\` (10s, AES-256)\n- **Chunk #1**: \`s3://saathsure-evidence-vault/events/${eventId}/audio/chunk_1.enc\` (10s, AES-256)\n- **Chunk #2**: \`s3://saathsure-evidence-vault/events/${eventId}/audio/chunk_2.enc\` (10s, AES-256)`
+    : "No audio evidence chunks recorded for this event."
 }
 
 ---

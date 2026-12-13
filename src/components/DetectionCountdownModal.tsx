@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import {
   ShieldAlert,
   Volume2,
@@ -29,6 +29,8 @@ export function DetectionCountdownModal({
   onConfirmEmergency,
 }: DetectionCountdownModalProps) {
   const [secondsLeft, setSecondsLeft] = useState(30);
+  const onConfirmRef = useRef(onConfirmEmergency);
+  onConfirmRef.current = onConfirmEmergency;
 
   useEffect(() => {
     if (!isOpen) {
@@ -55,7 +57,7 @@ export function DetectionCountdownModal({
           clearInterval(timer);
           clearInterval(vibrationInterval);
           nativeAlarm.stopLoudAlarm();
-          onConfirmEmergency();
+          onConfirmRef.current();
           return 0;
         }
         return prev - 1;

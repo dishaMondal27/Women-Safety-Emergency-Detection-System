@@ -4,9 +4,11 @@ import { prisma } from "@/lib/prisma";
 import {
   generateAccessToken,
   generateRefreshToken,
+  generateUnlockToken,
   hashToken,
   REFRESH_TOKEN_EXPIRY_DAYS,
 } from "@/lib/jwt";
+import { getOptionalAuthenticatedUser } from "@/lib/auth";
 import {
   memoryUsers,
   memoryRefreshTokens,
@@ -55,11 +57,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const authUser = getOptionalAuthenticatedUser(req);
     const body = await req.json().catch(() => ({}));
     const pin = typeof body.pin === "string" ? body.pin.trim() : "";
-    const email = typeof body.email === "string" && body.email.trim() ? body.email.trim() : "disha@saathsure.app";
+    const email =
+      typeof body.email === "string" && body.email.trim()
+        ? body.email.trim().toLowerCase()
+        : authUser?.email || "";
 
-    if (!pin || pin.length < 4 || pin.length > 8) {
+    if (!pin || pin.length < 4 || pin.length > 8 || (!authUser && !email)) {
       await bcrypt.compare("dummy1", DUMMY_HASH);
       await bcrypt.compare("dummy2", DUMMY_HASH);
       await jitter(60, 110);
@@ -71,10 +77,15 @@ export async function POST(req: NextRequest) {
 
     let user: any = null;
     try {
-      user = await prisma.user.findUnique({
-        where: { email },
-        include: { emergencyContacts: true },
-      });
+      user = authUser
+        ? await prisma.user.findUnique({
+            where: { id: authUser.userId },
+            include: { emergencyContacts: true },
+          })
+        : await prisma.user.findUnique({
+            where: { email },
+            include: { emergencyContacts: true },
+          });
     } catch {
       user = memoryUsers.get(email);
     }
@@ -90,8 +101,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Determine stored hashes
-    const mainHash = user.passwordHash || DUMMY_HASH;
+    // Determine stored hashes (dedicated mainPinHash if set in medicalId, falling back to passwordHash)
+    const mainHash = (user.medicalId as any)?.mainPinHash || user.passwordHash || DUMMY_HASH;
     const duressHash = user.duressPin || DUMMY_HASH;
 
     // Both compares are always evaluated
@@ -226,6 +237,23 @@ export async function POST(req: NextRequest) {
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       maxAge: 15 * 60,
+      path: "/",
+    });
+
+    res.cookies.set("saathsure_refresh", refreshToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: REFRESH_TOKEN_EXPIRY_DAYS * 24 * 60 * 60,
+      path: "/",
+    });
+
+    // Server-signed unlock scope: full access on main PIN, restricted on duress (identical cookie/response shape)
+    res.cookies.set("saathsure_unlock", generateUnlockToken(user.id, !isDuressMatch), {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: REFRESH_TOKEN_EXPIRY_DAYS * 24 * 60 * 60,
       path: "/",
     });
 

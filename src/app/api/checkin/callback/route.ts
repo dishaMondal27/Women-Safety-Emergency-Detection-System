@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getUserMemoryCheckIns } from "@/lib/store";
+import { memoryCheckIns } from "@/lib/store";
 import { triggerMissedCheckInAlerts } from "@/lib/alerts";
 import { Receiver } from "@upstash/qstash";
 
@@ -20,8 +20,14 @@ export async function POST(req: NextRequest) {
     const rawBody = await req.text();
     const signature = req.headers.get("upstash-signature");
 
-    // Verify QStash Signature if configured
-    if (currentKey && signature) {
+    // Verify QStash Signature whenever configured or in production
+    if (currentKey || process.env.NODE_ENV === "production") {
+      if (!currentKey || !signature) {
+        return NextResponse.json(
+          { success: false, message: "Missing QStash signature or signing key" },
+          { status: 403 }
+        );
+      }
       const receiver = new Receiver({
         currentSigningKey: currentKey,
         nextSigningKey: nextKey || currentKey,
@@ -55,10 +61,17 @@ export async function POST(req: NextRequest) {
         where: { id: checkInId },
         include: { user: true },
       });
-    } catch {
-      // Memory fallback
-      const allCheckIns = getUserMemoryCheckIns("user-default-disha");
-      checkIn = allCheckIns.find((c) => c.id === checkInId);
+    } catch {}
+
+    if (!checkIn) {
+      // Memory fallback across all users
+      for (const list of Array.from(memoryCheckIns.values())) {
+        const found = list.find((c) => c.id === checkInId);
+        if (found) {
+          checkIn = found;
+          break;
+        }
+      }
     }
 
     if (!checkIn) {

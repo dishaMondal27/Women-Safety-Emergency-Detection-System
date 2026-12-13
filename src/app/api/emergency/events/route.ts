@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { optionalUser } from "@/lib/auth";
+import { requireUser, isFullUnlockSession } from "@/lib/auth";
 import {
   getUserMemoryEmergencyEvents,
   memoryRichEmergencyEvents,
@@ -50,11 +50,13 @@ const CreateEventSchema = z.object({
  * until the user unlocks with normal PIN/password.
  */
 export async function GET(req: NextRequest) {
+  const auth = requireUser(req);
+  if ("errorResponse" in auth) return auth.errorResponse;
+  const userId = auth.user.userId;
+
   try {
-    const user = optionalUser(req);
-    const userId = user.userId;
     const { searchParams } = new URL(req.url);
-    const isUnlocked = searchParams.get("unlocked") === "true";
+    const isUnlocked = isFullUnlockSession(req, userId);
     const typeFilter = searchParams.get("type"); // optional: 'sos', 'detected-fall', etc.
 
     let events: any[] = [];
@@ -103,10 +105,11 @@ export async function GET(req: NextRequest) {
  * Creates a new EmergencyEvent and triggers notifyUser()
  */
 export async function POST(req: NextRequest) {
-  try {
-    const user = optionalUser(req);
-    const userId = user.userId;
+  const auth = requireUser(req);
+  if ("errorResponse" in auth) return auth.errorResponse;
+  const userId = auth.user.userId;
 
+  try {
     const body = await req.json();
     const parsed = CreateEventSchema.safeParse(body);
     if (!parsed.success) {

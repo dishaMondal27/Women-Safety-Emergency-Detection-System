@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import {
   ShieldAlert,
   MapPin,
@@ -53,7 +53,7 @@ export default function PublicSharePage({ params }: SharePageProps) {
   const [isLoading, setIsLoading] = useState(true);
   const [lastRefreshed, setLastRefreshed] = useState<string>("Just now");
 
-  const fetchLiveLocation = async () => {
+  const fetchLiveLocation = useCallback(async () => {
     try {
       const res = await fetch(`/api/share/${token}`);
       const json = await res.json();
@@ -68,20 +68,20 @@ export default function PublicSharePage({ params }: SharePageProps) {
       setData(json.data);
       setLastRefreshed(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
       setErrorStatus(null);
-    } catch (err) {
+    } catch {
       setErrorStatus(500);
       setErrorMessage("Network error while connecting to SaathSure telemetry stream.");
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [token]);
 
   useEffect(() => {
     fetchLiveLocation();
     // Poll updates every 4 seconds for real-time live breadcrumbs
     const interval = setInterval(fetchLiveLocation, 4000);
     return () => clearInterval(interval);
-  }, [token]);
+  }, [fetchLiveLocation]);
 
   return (
     <div className="min-h-screen bg-[#FAF6FD] dark:bg-[#120B1C] text-[#2B2140] dark:text-[#F3EAFB] flex flex-col justify-between">

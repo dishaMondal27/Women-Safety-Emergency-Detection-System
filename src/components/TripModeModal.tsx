@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { authenticatedFetch } from "@/lib/api";
 import {
   Compass,
   MapPin,
@@ -76,7 +77,7 @@ export function TripModeModal({
     // Call Step 6 Share Link API to get encrypted share URL
     let shareUrl = `/share/demo-${Date.now().toString(36)}`;
     try {
-      const res = await fetch("/api/location/share", {
+      const res = await authenticatedFetch("/api/location/share", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ expiresInHours: 6 }),

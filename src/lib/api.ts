@@ -10,10 +10,6 @@ import {
   SafeHaven,
   NotificationItem,
   HistoryIncident,
-  MOCK_GUARDIANS,
-  MOCK_SAFE_HAVENS,
-  MOCK_NOTIFICATIONS,
-  MOCK_HISTORY,
   MOCK_SAFETY_TIPS,
 } from "@/lib/mock";
 import { nativeStorage } from "@/lib/native";
@@ -599,7 +595,7 @@ export const contactsApi = {
 export const notificationsApi = {
   async getAll(): Promise<{ items: NotificationItem[]; unreadCount: number }> {
     try {
-      const res = await fetch("/api/notifications", { method: "GET" });
+      const res = await authenticatedFetch("/api/notifications", { method: "GET" });
       if (!res.ok) throw new Error("Failed to fetch notifications");
       const json: ApiResponse<BackendNotification[]> = await res.json();
       if (json.success && Array.isArray(json.data)) {
@@ -623,7 +619,7 @@ export const notificationsApi = {
 
   async markAsRead(notificationId?: string, markAll: boolean = false): Promise<boolean> {
     try {
-      const res = await fetch("/api/notifications", {
+      const res = await authenticatedFetch("/api/notifications", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ notificationId, markAll }),
@@ -650,13 +646,13 @@ export const safeHavensApi = {
       const res = await fetch(url, { method: "GET" });
       if (!res.ok) throw new Error("Failed to fetch nearby services");
       const json: ApiResponse<BackendEmergencyServiceItem[]> = await res.json();
-      if (json.success && Array.isArray(json.data) && json.data.length > 0) {
+      if (json.success && Array.isArray(json.data)) {
         return json.data.map(adaptServiceToSafeHaven);
       }
-      return MOCK_SAFE_HAVENS;
+      return [];
     } catch (err) {
-      console.warn("[safeHavensApi.getNearby] falling back to mock safe havens:", err);
-      return MOCK_SAFE_HAVENS;
+      console.warn("[safeHavensApi.getNearby] error fetching nearby services:", err);
+      return [];
     }
   },
 };
@@ -667,16 +663,16 @@ export const safeHavensApi = {
 export const emergencyHistoryApi = {
   async getAll(): Promise<HistoryIncident[]> {
     try {
-      const res = await fetch("/api/emergency/events", { method: "GET" });
+      const res = await authenticatedFetch("/api/emergency/events", { method: "GET" });
       if (!res.ok) throw new Error("Failed to fetch emergency events");
       const json: ApiResponse<BackendEmergencyEvent[]> = await res.json();
-      if (json.success && Array.isArray(json.data) && json.data.length > 0) {
+      if (json.success && Array.isArray(json.data)) {
         return json.data.map(adaptEmergencyEventToHistoryIncident);
       }
-      return MOCK_HISTORY;
+      return [];
     } catch (err) {
-      console.warn("[emergencyHistoryApi.getAll] falling back to mock history:", err);
-      return MOCK_HISTORY;
+      console.warn("[emergencyHistoryApi.getAll] error fetching history:", err);
+      return [];
     }
   },
 };

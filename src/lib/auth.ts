@@ -1,9 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAccessToken, TokenPayload } from "./jwt";
+import { verifyAccessToken, verifyUnlockToken } from "./jwt";
 
 export interface AuthenticatedUser {
   userId: string;
   email: string;
+}
+
+/**
+ * Extracts raw Bearer or cookie access token from a NextRequest.
+ */
+export function extractAccessToken(req: NextRequest): string {
+  const authHeader = req.headers.get("authorization");
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    return authHeader.slice(7).trim();
+  }
+  return req.cookies.get("saathsure_access")?.value || "";
 }
 
 /**
@@ -14,14 +25,7 @@ export interface AuthenticatedUser {
 export function requireUser(
   req: NextRequest
 ): { user: AuthenticatedUser } | { errorResponse: NextResponse } {
-  const authHeader = req.headers.get("authorization");
-  let token = "";
-
-  if (authHeader && authHeader.startsWith("Bearer ")) {
-    token = authHeader.split(" ")[1];
-  } else {
-    token = req.cookies.get("saathsure_access")?.value || "";
-  }
+  const token = extractAccessToken(req);
 
   if (!token) {
     return {
@@ -40,7 +44,7 @@ export function requireUser(
         email: payload.email,
       },
     };
-  } catch (error) {
+  } catch {
     return {
       errorResponse: NextResponse.json(
         { success: false, message: "Invalid or expired access token" },
@@ -51,29 +55,34 @@ export function requireUser(
 }
 
 /**
- * Optional user authentication - falls back to default demo user if absent or mock-token.
+ * Returns the authenticated user if a valid JWT is present, or null otherwise.
+ * Never falls back to a default/demo user.
  */
-export function optionalUser(req: NextRequest): AuthenticatedUser {
-  const authHeader = req.headers.get("authorization");
-  let token = "";
-  if (authHeader && authHeader.startsWith("Bearer ")) {
-    token = authHeader.split(" ")[1];
-  } else {
-    token = req.cookies.get("saathsure_access")?.value || "";
+export function getOptionalAuthenticatedUser(req: NextRequest): AuthenticatedUser | null {
+  const token = extractAccessToken(req);
+  if (!token) return null;
+  try {
+    const payload = verifyAccessToken(token);
+    return { userId: payload.userId, email: payload.email };
+  } catch {
+    return null;
   }
+}
 
-  if (token) {
-    try {
-      const payload = verifyAccessToken(token);
-      return { userId: payload.userId, email: payload.email };
-    } catch {
-      // ignore
-    }
+/**
+ * Verifies the server-signed unlock scope cookie (`saathsure_unlock`).
+ * Returns true only when the session was unlocked via password or primary PIN (s === 1),
+ * keeping silent/duress events hidden during duress sessions (s === 0).
+ */
+export function isFullUnlockSession(req: NextRequest, userId: string): boolean {
+  const unlockCookie = req.cookies.get("saathsure_unlock")?.value;
+  if (!unlockCookie) return false;
+  try {
+    const decoded = verifyUnlockToken(unlockCookie);
+    return decoded.sub === userId && decoded.s === 1;
+  } catch {
+    return false;
   }
-  return {
-    userId: "user-default-disha",
-    email: "disha@saathsure.app",
-  };
 }
 
 // Re-export client Auth components

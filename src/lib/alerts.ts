@@ -77,7 +77,11 @@ export function verifyTwilioSignature(
   params: Record<string, string>,
   expectedSignature: string
 ): boolean {
-  if (!TWILIO_AUTH_TOKEN) return true; // dev fallback if not configured
+  if (!TWILIO_AUTH_TOKEN) {
+    // Only allow unsigned webhook testing in non-production when Twilio is unconfigured
+    return process.env.NODE_ENV !== "production";
+  }
+  if (!expectedSignature) return false;
   try {
     const data = Object.keys(params)
       .sort()
@@ -169,7 +173,29 @@ export async function triggerMissedCheckInAlerts(
   activityName?: string | null
 ): Promise<{ eventId: string; shareUrl: string }> {
   const eventId = "evt-missed-" + Date.now();
-  const userName = "Disha Sharma";
+  let userName = "SaathSure User";
+  let latestLoc: { latitude: number; longitude: number; address?: string } = {
+    latitude: 23.5204,
+    longitude: 87.3119,
+    address: "Missed Check-In Alert: GPS tracking initiated",
+  };
+  try {
+    const [u, lastPing] = await Promise.all([
+      prisma.user.findUnique({ where: { id: userId }, select: { name: true } }),
+      prisma.locationPing.findFirst({
+        where: { userId },
+        orderBy: { timestamp: "desc" },
+      }),
+    ]);
+    if (u?.name) userName = u.name;
+    if (lastPing) {
+      latestLoc = {
+        latitude: lastPing.latitude,
+        longitude: lastPing.longitude,
+        address: "Missed Check-In Alert: Last known GPS coordinates",
+      };
+    }
+  } catch {}
   const now = new Date();
 
   console.log(`[CheckIn Missed] Triggering Emergency Alert pipeline for missed check-in ${checkInId}`);
@@ -183,11 +209,7 @@ export async function triggerMissedCheckInAlerts(
         type: "missed-checkin",
         status: "active",
         isSilent: false,
-        location: {
-          latitude: 23.5204,
-          longitude: 87.3119,
-          address: "Missed Check-In Alert: GPS tracking initiated",
-        },
+        location: latestLoc,
         details: {
           checkInId,
           activityName: activityName || "Scheduled Safety Check-In",
@@ -220,8 +242,8 @@ export async function triggerMissedCheckInAlerts(
     tier: 1,
     shareUrl,
     location: {
-      latitude: 23.5204,
-      longitude: 87.3119,
+      latitude: latestLoc.latitude,
+      longitude: latestLoc.longitude,
       address: "Safety Check-In Missed: " + (activityName || "Activity overdue"),
     },
   });
@@ -239,7 +261,8 @@ export async function triggerMissedCheckInAlerts(
 async function sendTwilioSms(
   to: string,
   userName: string,
-  shareUrl: string
+  shareUrl: string,
+  alertId?: string
 ): Promise<{ success: boolean; sid?: string; error?: string }> {
   const messageBody = `🚨 EMERGENCY ALERT: ${userName} needs help! Live GPS Location: ${shareUrl}\nInstruction: Call 112 and share this link. Tap the link to respond.`;
 
@@ -250,11 +273,14 @@ async function sendTwilioSms(
 
   try {
     const auth = Buffer.from(`${TWILIO_ACCOUNT_SID}:${TWILIO_AUTH_TOKEN}`).toString("base64");
+    const statusCallback = alertId
+      ? `${APP_BASE_URL}/api/webhooks/twilio?alertId=${encodeURIComponent(alertId)}`
+      : `${APP_BASE_URL}/api/webhooks/twilio`;
     const formData = new URLSearchParams();
     formData.append("To", to);
     formData.append("From", TWILIO_PHONE_NUMBER);
     formData.append("Body", messageBody);
-    formData.append("StatusCallback", `${APP_BASE_URL}/api/webhooks/twilio`);
+    formData.append("StatusCallback", statusCallback);
 
     const res = await fetch(
       `https://api.twilio.com/2010-04-01/Accounts/${TWILIO_ACCOUNT_SID}/Messages.json`,
@@ -283,7 +309,8 @@ async function sendTwilioSms(
  */
 async function sendTwilioCall(
   to: string,
-  userName: string
+  userName: string,
+  alertId?: string
 ): Promise<{ success: boolean; sid?: string; error?: string }> {
   const twiml = `<Response><Say voice="alice" language="en-IN">${userName} has triggered an SOS on SaathSure. Check your SMS for her live location. Repeating: ${userName} has triggered an emergency alert.</Say></Response>`;
 
@@ -294,11 +321,14 @@ async function sendTwilioCall(
 
   try {
     const auth = Buffer.from(`${TWILIO_ACCOUNT_SID}:${TWILIO_AUTH_TOKEN}`).toString("base64");
+    const statusCallback = alertId
+      ? `${APP_BASE_URL}/api/webhooks/twilio?alertId=${encodeURIComponent(alertId)}`
+      : `${APP_BASE_URL}/api/webhooks/twilio`;
     const formData = new URLSearchParams();
     formData.append("To", to);
     formData.append("From", TWILIO_PHONE_NUMBER);
     formData.append("Twiml", twiml);
-    formData.append("StatusCallback", `${APP_BASE_URL}/api/webhooks/twilio`);
+    formData.append("StatusCallback", statusCallback);
 
     const res = await fetch(
       `https://api.twilio.com/2010-04-01/Accounts/${TWILIO_ACCOUNT_SID}/Calls.json`,
@@ -361,7 +391,7 @@ export async function alertTierContacts(params: TriggerAlertParams) {
       tier,
       channel: "sms",
       respondTokenHash,
-      dispatchFn: () => sendTwilioSms(contact.phone, userName, respondUrl),
+      dispatchFn: (alertId) => sendTwilioSms(contact.phone, userName, respondUrl, alertId),
     });
     if (smsOk) anyChannelSucceeded = true;
 
@@ -372,7 +402,7 @@ export async function alertTierContacts(params: TriggerAlertParams) {
       tier,
       channel: "call",
       respondTokenHash,
-      dispatchFn: () => sendTwilioCall(contact.phone, userName),
+      dispatchFn: (alertId) => sendTwilioCall(contact.phone, userName, alertId),
     });
     if (callOk) anyChannelSucceeded = true;
 
@@ -438,7 +468,7 @@ async function dispatchAlertChannel({
   tier: number;
   channel: "sms" | "call" | "push";
   respondTokenHash?: string;
-  dispatchFn: () => Promise<{ success: boolean; error?: string; sid?: string }>;
+  dispatchFn: (alertId: string) => Promise<{ success: boolean; error?: string; sid?: string }>;
 }) {
   const alertKey = `${eventId}:${contactId}:${tier}:${channel}`;
 
@@ -456,7 +486,7 @@ async function dispatchAlertChannel({
     });
     if (existing) {
       console.log(`[AlertEngine] Idempotency: Alert ${alertKey} already exists. Skipping.`);
-      return;
+      return existing.status !== "failed";
     }
 
     const initial = await prisma.contactAlert.create({
@@ -472,7 +502,7 @@ async function dispatchAlertChannel({
     });
 
     // Execute dispatch
-    const result = await dispatchFn();
+    const result = await dispatchFn(initial.id);
     if (!result.success) {
       recordFailedAlertJob({
         eventId,
@@ -514,7 +544,7 @@ async function dispatchAlertChannel({
     };
     memoryContactAlerts.set(alertKey, memAlert);
 
-    const result = await dispatchFn();
+    const result = await dispatchFn(memAlert.id);
     if (!result.success) {
       memAlert.status = "failed";
       memAlert.error = result.error;
@@ -573,14 +603,13 @@ export async function checkAndEscalate(eventId: string, currentTier: number) {
       where: { id: eventId },
       include: { user: true },
     });
-  } catch {
-    const list = Array.from(memoryContactAlerts.values()).filter((a) => a.eventId === eventId);
-    event = { id: eventId, userId: "user-default-disha", user: { name: "Disha Sharma" } };
+  } catch {}
+
+  if (!event || event.status === "resolved" || event.status === "false-alarm" || event.status === "pending_grace") {
+    return;
   }
 
-  if (!event || event.status === "resolved") return;
-
-  const userName = event.user?.name || "Disha Sharma";
+  const userName = event.user?.name || "SaathSure User";
   const shareUrl = await createEmergencyShareLink(event.userId);
 
   if (currentTier === 1) {
@@ -627,4 +656,55 @@ export async function checkAndEscalate(eventId: string, currentTier: number) {
       data: { advice: "CALL_112", shareUrl },
     });
   }
+}
+
+/**
+ * Re-dispatches a failed ContactAlert (used by cron backup sweep).
+ */
+export async function retryContactAlert(alertId: string): Promise<boolean> {
+  const alert = await prisma.contactAlert.findUnique({
+    where: { id: alertId },
+    include: { event: { include: { user: true } } },
+  });
+  if (!alert || !alert.event || alert.event.status !== "active") {
+    return false;
+  }
+
+  const contact = await prisma.emergencyContact.findUnique({
+    where: { id: alert.contactId },
+  });
+  if (!contact) return false;
+
+  const userName = alert.event.user?.name || "SaathSure User";
+  const shareUrl = await createEmergencyShareLink(alert.event.userId);
+  const now = new Date();
+
+  let result: { success: boolean; error?: string } = { success: false, error: "Unsupported channel" };
+  if (alert.channel === "sms") {
+    result = await sendTwilioSms(contact.phone, userName, shareUrl, alert.id);
+  } else if (alert.channel === "call") {
+    result = await sendTwilioCall(contact.phone, userName, alert.id);
+  } else if (alert.channel === "push") {
+    await notifyUser(alert.event.userId, "emergency_alert", {
+      title: `🚨 SOS Retry from ${userName}`,
+      message: `Live Location: ${shareUrl}. Call 112 and respond immediately.`,
+      eventId: alert.eventId,
+      priority: "critical",
+      data: { shareUrl },
+    });
+    result = { success: true };
+  }
+
+  await prisma.contactAlert.update({
+    where: { id: alert.id },
+    data: {
+      retryCount: { increment: 1 },
+      sentAt: now,
+      status: result.success ? "delivered" : "failed",
+      deliveredAt: result.success ? now : undefined,
+      error: result.success ? null : result.error || "Retry failed",
+    },
+  });
+
+  return result.success;
 }

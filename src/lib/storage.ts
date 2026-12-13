@@ -1,7 +1,15 @@
 import crypto from "crypto";
 
-// Server-side encryption key for object storage chunks
-const STORAGE_ENC_KEY = process.env.AUDIO_STORAGE_ENCRYPTION_KEY || "saathsure-aes256-evidence-vault-secret-key-32chars";
+const DEV_STORAGE_FALLBACK = "saathsure-dev-evidence-vault-secret-not-for-prod";
+
+function getStorageEncryptionKey(): string {
+  const secret = process.env.AUDIO_STORAGE_ENCRYPTION_KEY;
+  if (secret) return secret;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("AUDIO_STORAGE_ENCRYPTION_KEY must be configured in production");
+  }
+  return DEV_STORAGE_FALLBACK;
+}
 const IV_LENGTH = 16;
 
 /**
@@ -9,7 +17,7 @@ const IV_LENGTH = 16;
  */
 export function encryptEvidenceBuffer(buffer: Buffer): { encryptedData: Buffer; ivHex: string } {
   const iv = crypto.randomBytes(IV_LENGTH);
-  const key = crypto.createHash("sha256").update(STORAGE_ENC_KEY).digest();
+  const key = crypto.createHash("sha256").update(getStorageEncryptionKey()).digest();
   const cipher = crypto.createCipheriv("aes-256-cbc", key, iv);
   const encrypted = Buffer.concat([cipher.update(buffer), cipher.final()]);
   return {
@@ -23,7 +31,7 @@ export function encryptEvidenceBuffer(buffer: Buffer): { encryptedData: Buffer; 
  */
 export function decryptEvidenceBuffer(encryptedBuffer: Buffer, ivHex: string): Buffer {
   const iv = Buffer.from(ivHex, "hex");
-  const key = crypto.createHash("sha256").update(STORAGE_ENC_KEY).digest();
+  const key = crypto.createHash("sha256").update(getStorageEncryptionKey()).digest();
   const decipher = crypto.createDecipheriv("aes-256-cbc", key, iv);
   return Buffer.concat([decipher.update(encryptedBuffer), decipher.final()]);
 }

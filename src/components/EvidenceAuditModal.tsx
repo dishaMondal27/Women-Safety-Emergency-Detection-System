@@ -14,6 +14,7 @@ import {
   Loader2,
   Lock,
 } from "lucide-react";
+import { authenticatedFetch } from "@/lib/api";
 
 interface AuditLogItem {
   id: string;
@@ -40,7 +41,7 @@ export function EvidenceAuditModal({ isOpen, onClose }: EvidenceAuditModalProps)
   const fetchLogs = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/audit/logs");
+      const res = await authenticatedFetch("/api/audit/logs");
       const json = await res.json();
       if (json.success && Array.isArray(json.data?.logs)) {
         setLogs(json.data.logs);

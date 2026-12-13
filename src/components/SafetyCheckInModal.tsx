@@ -9,9 +9,9 @@ export interface SafetyCheckInModalProps {
   onClose: () => void;
   onTriggerSos: () => void;
   checkInRemaining: number | null; // in seconds, null if not armed
-  onStartCheckIn: (minutes: number) => void;
-  onCancelCheckIn: () => void;
-  onExtendCheckIn: (extraMinutes: number) => void;
+  onStartCheckIn: (minutes: number) => void | Promise<void>;
+  onCancelCheckIn: () => void | Promise<void>;
+  onExtendCheckIn: (extraMinutes: number) => void | Promise<void>;
 }
 
 export function SafetyCheckInModal({
@@ -37,13 +37,11 @@ export function SafetyCheckInModal({
       setIsLoading(true);
       nativeHaptics.heavy();
 
-      // Brief validation and simulated arming delay for realistic feel
       if (selectedMinutes <= 0 || selectedMinutes > 720) {
         throw new Error("Please select a valid check-in duration (between 15 and 720 minutes).");
       }
 
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      onStartCheckIn(selectedMinutes);
+      await onStartCheckIn(selectedMinutes);
       setIsLoading(false);
     } catch (err: any) {
       setIsLoading(false);
@@ -56,8 +54,7 @@ export function SafetyCheckInModal({
       setError(null);
       setIsLoading(true);
       nativeHaptics.medium();
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      onExtendCheckIn(mins);
+      await onExtendCheckIn(mins);
       setIsLoading(false);
     } catch (err: any) {
       setIsLoading(false);
@@ -65,10 +62,18 @@ export function SafetyCheckInModal({
     }
   };
 
-  const handleSafe = () => {
-    nativeHaptics.notification("success");
-    onCancelCheckIn();
-    onClose();
+  const handleSafe = async () => {
+    try {
+      setError(null);
+      setIsLoading(true);
+      nativeHaptics.notification("success");
+      await onCancelCheckIn();
+      setIsLoading(false);
+      onClose();
+    } catch (err: any) {
+      setIsLoading(false);
+      setError(err.message || "Failed to confirm safe check-in.");
+    }
   };
 
   // Format seconds into HH:MM:SS or MM:SS

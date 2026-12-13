@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { optionalUser } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import {
   memoryEmergencyEvents,
   MemoryEmergencyEvent,
@@ -40,9 +40,11 @@ function checkRateLimit(key: string, limit = 5, windowMs = 60000): boolean {
  * - If normal, gives 5-second grace window, then fires on /api/sos/confirm
  */
 export async function POST(req: NextRequest) {
+  const auth = requireUser(req);
+  if ("errorResponse" in auth) return auth.errorResponse;
+  const userId = auth.user.userId;
+
   try {
-    const user = optionalUser(req);
-    const userId = user.userId;
 
     // Rate Limiting (5 requests per 60 seconds per IP/User)
     const ip = req.headers.get("x-forwarded-for") || req.ip || userId;
@@ -57,21 +59,40 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { latitude, longitude, address, batteryLevel, triggerType, isSilent } = body;
 
+    // Resolve real user name from database
+    let userName = auth.user.email.split("@")[0] || "SaathSure User";
+    try {
+      const dbUser = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { name: true },
+      });
+      if (dbUser?.name) userName = dbUser.name;
+    } catch {}
+
     const eventId = "evt-" + Date.now();
     const isSilentTrigger = Boolean(isSilent || triggerType === "DURESS_PIN");
+
+    const parsedLat = latitude !== undefined && latitude !== null ? parseFloat(latitude) : null;
+    const parsedLng = longitude !== undefined && longitude !== null ? parseFloat(longitude) : null;
 
     const newEvent: MemoryEmergencyEvent = {
       id: eventId,
       userId,
-      latitude: latitude ? parseFloat(latitude) : 23.5204,
-      longitude: longitude ? parseFloat(longitude) : 87.3119,
-      address: address || "Bani Pur, Durgapur, West Bengal India - 713212",
-      batteryLevel: batteryLevel ? parseInt(batteryLevel, 10) : 86,
+      latitude: Number.isFinite(parsedLat) ? parsedLat : 23.5204,
+      longitude: Number.isFinite(parsedLng) ? parsedLng : 87.3119,
+      address: address || (Number.isFinite(parsedLat) ? "Live GPS Location" : "Location Unavailable (Fallback)"),
+      batteryLevel: batteryLevel !== undefined && batteryLevel !== null ? parseInt(batteryLevel, 10) : 86,
       triggerType: triggerType || "HOLD_TO_CONFIRM_3S",
       status: isSilentTrigger ? "ACTIVE" : "PENDING_GRACE",
       createdAt: new Date().toISOString(),
-      notifiedContactsCount: 4,
+      notifiedContactsCount: 0,
     };
+
+    try {
+      newEvent.notifiedContactsCount = await prisma.emergencyContact.count({
+        where: { userId },
+      });
+    } catch {}
 
     memoryEmergencyEvents.set(eventId, newEvent);
 
@@ -83,7 +104,7 @@ export async function POST(req: NextRequest) {
           id: eventId,
           userId,
           type: isSilentTrigger ? "duress" : "sos",
-          status: "active",
+          status: isSilentTrigger ? "active" : "pending_grace",
           isSilent: isSilentTrigger,
           location: {
             latitude: newEvent.latitude,
@@ -123,7 +144,7 @@ export async function POST(req: NextRequest) {
       await alertTierContacts({
         eventId,
         userId,
-        userName: "Disha Sharma (DRILL: TEST, not a real emergency)",
+        userName: `${userName} (DRILL: TEST, not a real emergency)`,
         tier: 1,
         shareUrl,
         location: {
@@ -153,7 +174,7 @@ export async function POST(req: NextRequest) {
       await alertTierContacts({
         eventId,
         userId,
-        userName: "Disha Sharma",
+        userName,
         tier: 1,
         shareUrl,
         location: {

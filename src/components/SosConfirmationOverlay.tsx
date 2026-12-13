@@ -1,46 +1,66 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { nativeHaptics } from "@/lib/native";
 
 export function SosConfirmationOverlay({
   onCancel,
   onEscalateNow,
   countdownSeconds = 5,
+  guardiansCount = 0,
+  isConfirming = false,
+  error = null,
 }: {
-  onCancel: () => void;
-  onEscalateNow: () => void;
+  onCancel: () => void | Promise<void>;
+  onEscalateNow: () => void | Promise<void>;
   countdownSeconds?: number;
+  guardiansCount?: number;
+  isConfirming?: boolean;
+  error?: string | null;
 }) {
   const [remaining, setRemaining] = useState(countdownSeconds);
   const [cancelled, setCancelled] = useState(false);
+  const escalatedRef = useRef(false);
 
   useEffect(() => {
-    if (remaining <= 0) return;
+    if (cancelled || escalatedRef.current) return;
+    if (remaining <= 0) {
+      escalatedRef.current = true;
+      onEscalateNow();
+      return;
+    }
+
     const interval = setInterval(() => {
-      setRemaining((prev) => {
-        if (prev <= 1) {
-          clearInterval(interval);
-          return 0;
-        }
-        return prev - 1;
-      });
+      setRemaining((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => clearInterval(interval);
-  }, [remaining]);
+  }, [remaining, cancelled, onEscalateNow]);
+
+  const handleManualEscalate = () => {
+    if (cancelled || escalatedRef.current || isConfirming) return;
+    escalatedRef.current = true;
+    nativeHaptics.heavy();
+    onEscalateNow();
+  };
 
   const handleCancel = () => {
+    if (cancelled || isConfirming) return;
     setCancelled(true);
     nativeHaptics.medium();
     setTimeout(() => {
       onCancel();
-    }, 200);
+    }, 150);
   };
 
   const handleCall112 = () => {
     nativeHaptics.heavy();
     window.location.href = "tel:112";
   };
+
+  const guardianLabel =
+    guardiansCount > 0
+      ? `your ${guardiansCount} Guardian${guardiansCount === 1 ? "" : "s"}`
+      : "your Emergency Circle";
 
   return (
     <div className="fixed inset-0 z-50 bg-[#3a060f]/95 backdrop-blur-2xl text-white flex flex-col justify-between py-10 px-6 animate-in fade-in duration-200">
@@ -53,8 +73,13 @@ export function SosConfirmationOverlay({
           Emergency Mode Triggered
         </h2>
         <p className="text-xs text-rose-200 max-w-xs">
-          GPS coordinates, silent audio feed, and battery telemetry are being dispatched to your 4 Guardians.
+          GPS coordinates, live tracking link, and battery telemetry will be dispatched to {guardianLabel}.
         </p>
+        {error && (
+          <p className="text-xs text-amber-200 bg-black/30 px-3 py-1.5 rounded-lg mt-2">
+            {error}
+          </p>
+        )}
       </div>
 
       {/* Center Countdown Pulse */}
@@ -64,7 +89,7 @@ export function SosConfirmationOverlay({
           <div className="w-32 h-32 rounded-full bg-gradient-to-tr from-tertiary-container to-red-600 flex flex-col items-center justify-center shadow-sos">
             <span className="text-5xl font-black font-mono">{remaining}</span>
             <span className="text-[10px] uppercase font-bold tracking-wider text-rose-200">
-              Seconds
+              {isConfirming ? "Sending..." : "Seconds"}
             </span>
           </div>
         </div>
@@ -86,18 +111,19 @@ export function SosConfirmationOverlay({
 
         {/* Immediate Escalate */}
         <button
-          onClick={onEscalateNow}
-          className="w-full h-12 rounded-full bg-tertiary hover:bg-tertiary-container text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all border border-rose-400/30"
+          onClick={handleManualEscalate}
+          disabled={cancelled || isConfirming}
+          className="w-full h-12 rounded-full bg-tertiary hover:bg-tertiary-container disabled:opacity-60 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all border border-rose-400/30"
         >
           <span className="material-symbols-outlined text-[18px]">broadcast_on_personal</span>
-          <span>Broadcast Now (Skip Countdown)</span>
+          <span>{isConfirming ? "Broadcasting Alert..." : "Broadcast Now (Skip Countdown)"}</span>
         </button>
 
         {/* Cancel Button */}
         <button
           onClick={handleCancel}
-          disabled={cancelled}
-          className="w-full h-12 rounded-full bg-white/10 hover:bg-white/20 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all"
+          disabled={cancelled || isConfirming}
+          className="w-full h-12 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all"
         >
           <span className="material-symbols-outlined text-[18px]">cancel</span>
           <span>I AM SAFE - CANCEL ALERT</span>

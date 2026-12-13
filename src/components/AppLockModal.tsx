@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { Lock, Fingerprint, KeyRound, ShieldCheck, AlertCircle } from "lucide-react";
 import { nativeStorage } from "@/lib/native";
+import { authenticatedFetch } from "@/lib/api";
 
 interface AppLockModalProps {
   isOpen: boolean;
@@ -47,7 +48,7 @@ export function AppLockModal({ isOpen, onUnlocked, onDuressTriggered }: AppLockM
     setErrorMsg(null);
 
     try {
-      const res = await fetch("/api/auth/pin", {
+      const res = await authenticatedFetch("/api/auth/pin", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pin: candidatePin }),

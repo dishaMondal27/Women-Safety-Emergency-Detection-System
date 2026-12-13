@@ -6,9 +6,9 @@ import { memoryContactAlerts } from "@/lib/store";
 export const runtime = "nodejs";
 
 /**
- * POST /api/webhooks/twilio
+ * POST /api/webhooks/twilio?alertId=...
  * Twilio delivery status webhook (SMS & Voice call callbacks)
- * Updates ContactAlert status: delivered, failed, or acknowledged
+ * Updates the targeted ContactAlert status: delivered, failed, or acknowledged.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -23,45 +23,59 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, message: "Invalid Twilio signature" }, { status: 403 });
     }
 
+    const alertId = req.nextUrl.searchParams.get("alertId");
     const messageSid = params.MessageSid || params.CallSid;
     const messageStatus = params.MessageStatus || params.CallStatus; // 'delivered', 'failed', 'completed', 'answered'
 
-    console.log(`[Twilio Webhook] Sid: ${messageSid} | Status: ${messageStatus}`);
+    if (!alertId) {
+      return NextResponse.json(
+        { success: false, message: "Missing alertId callback parameter" },
+        { status: 400 }
+      );
+    }
 
-    // Map Twilio status to ContactAlert status
+    console.log(`[Twilio Webhook] Alert: ${alertId} | Sid: ${messageSid} | Status: ${messageStatus}`);
+
+    // Map Twilio status to ContactAlert status (only explicit 'answered' counts as acknowledged; 'completed' is delivered)
     let mappedStatus: "delivered" | "failed" | "acknowledged" = "delivered";
-    if (["failed", "undelivered", "busy", "no-answer"].includes(messageStatus)) {
+    if (["failed", "undelivered", "busy", "no-answer", "canceled"].includes(messageStatus)) {
       mappedStatus = "failed";
-    } else if (["answered", "completed"].includes(messageStatus)) {
+    } else if (messageStatus === "answered") {
       mappedStatus = "acknowledged";
     }
 
-    // Try finding by error or sid update
     try {
       if (mappedStatus === "acknowledged") {
         await prisma.contactAlert.updateMany({
-          where: { status: { in: ["sent", "delivered"] } },
+          where: { id: alertId },
           data: { status: "acknowledged", acknowledgedAt: new Date() },
+        });
+      } else if (mappedStatus === "failed") {
+        await prisma.contactAlert.updateMany({
+          where: { id: alertId, status: { not: "acknowledged" } },
+          data: {
+            status: "failed",
+            error: params.ErrorMessage || `Twilio status: ${messageStatus}`,
+          },
         });
       } else {
         await prisma.contactAlert.updateMany({
-          where: { status: "sent" },
-          data: { status: mappedStatus, deliveredAt: new Date() },
+          where: { id: alertId, status: "sent" },
+          data: { status: "delivered", deliveredAt: new Date() },
         });
       }
     } catch {
-      // Memory fallback
       for (const alert of Array.from(memoryContactAlerts.values())) {
-        if (alert.status === "sent") {
+        if (alert.id === alertId) {
           alert.status = mappedStatus;
           if (mappedStatus === "acknowledged") alert.acknowledgedAt = new Date().toISOString();
-          else alert.deliveredAt = new Date().toISOString();
+          else if (mappedStatus === "delivered") alert.deliveredAt = new Date().toISOString();
           break;
         }
       }
     }
 
-    return NextResponse.json({ success: true, processed: true });
+    return NextResponse.json({ success: true, processed: true, alertId, status: mappedStatus });
   } catch (error) {
     console.error("[Twilio Webhook] error:", error);
     return NextResponse.json({ success: false, message: "Webhook processing error" }, { status: 500 });

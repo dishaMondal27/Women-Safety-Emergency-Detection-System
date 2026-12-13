@@ -148,9 +148,9 @@ export async function PATCH(req: NextRequest) {
       duressPinHash = await bcrypt.hash(duressPin.trim(), 10);
     }
 
-    let passwordHash: string | undefined = undefined;
+    let mainPinHash: string | undefined = undefined;
     if (typeof mainPin === "string" && mainPin.trim().length >= 4) {
-      passwordHash = await bcrypt.hash(mainPin.trim(), 10);
+      mainPinHash = await bcrypt.hash(mainPin.trim(), 10);
     }
 
     try {
@@ -190,6 +190,9 @@ export async function PATCH(req: NextRequest) {
       if (typeof avatarUrl === "string") {
         updatedMedicalId = { ...updatedMedicalId, avatarUrl };
       }
+      if (mainPinHash) {
+        updatedMedicalId = { ...updatedMedicalId, mainPinHash };
+      }
 
       const updated = await prisma.user.update({
         where: { id: userId },
@@ -200,7 +203,6 @@ export async function PATCH(req: NextRequest) {
           medicalId: updatedMedicalId,
           ...(batteryThreshold !== undefined ? { batteryThreshold } : {}),
           ...(duressPinHash ? { duressPin: duressPinHash } : {}),
-          ...(passwordHash ? { passwordHash } : {}),
         },
         select: {
           id: true,
@@ -242,10 +244,12 @@ export async function PATCH(req: NextRequest) {
         if (typeof avatarUrl === "string") {
           memMed.avatarUrl = avatarUrl;
         }
+        if (mainPinHash) {
+          memMed.mainPinHash = mainPinHash;
+        }
         stored.medicalId = memMed;
         if (batteryThreshold !== undefined) stored.batteryThreshold = batteryThreshold;
         if (duressPinHash) stored.duressPin = duressPinHash;
-        if (passwordHash) stored.passwordHash = passwordHash;
 
         return NextResponse.json({
           success: true,

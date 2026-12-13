@@ -7,17 +7,25 @@ import { capturedSentryEvents } from "@/lib/monitoring";
 
 export const runtime = "nodejs";
 
-const ADMIN_SECRET = process.env.ADMIN_SECRET || "saathsure-super-admin-secret-2026";
+const DEV_ADMIN_FALLBACK = "saathsure-dev-admin-secret";
+
+function getAdminSecret(): string | null {
+  if (process.env.ADMIN_SECRET) return process.env.ADMIN_SECRET;
+  if (process.env.NODE_ENV !== "production") return DEV_ADMIN_FALLBACK;
+  return null;
+}
 
 /**
  * Verifies admin owner access
  */
 function verifyAdmin(req: NextRequest): boolean {
+  const adminSecret = getAdminSecret();
+  if (!adminSecret) return false;
   const authHeader = req.headers.get("authorization") || "";
   const secretHeader = req.headers.get("x-admin-secret") || "";
   const token = authHeader.replace("Bearer ", "").trim();
 
-  return token === ADMIN_SECRET || secretHeader === ADMIN_SECRET;
+  return token === adminSecret || secretHeader === adminSecret;
 }
 
 /**
@@ -81,7 +89,9 @@ export async function GET(req: NextRequest) {
     let falseAlarmCount = 0;
     try {
       totalEvents = await prisma.emergencyEvent.count();
-      falseAlarmCount = await prisma.emergencyEvent.count({ where: { status: "cancelled" } });
+      falseAlarmCount = await prisma.emergencyEvent.count({
+        where: { status: { in: ["false-alarm", "cancelled"] } },
+      });
     } catch {
       const evts = Array.from(memoryEmergencyEvents.values());
       totalEvents = evts.length;

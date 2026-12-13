@@ -20,13 +20,14 @@ export interface NotifyResult {
   webPushSentCount: number;
 }
 
+const FCM_SERVER_KEY = process.env.FCM_SERVER_KEY?.trim();
+
 /**
  * Server utility notifyUser(userId, type, payload)
- * 1. Persists an in-app Notification record in DB / store
+ * 1. Persists an in-app Notification record in PostgreSQL / memory fallback
  * 2. Fetches user's active DeviceTokens (android, ios, web)
- * 3. Dispatches FCM native push to Android/iOS tokens
- * 4. Dispatches Web Push to browser tokens
- * Returns summary of delivery channels.
+ * 3. Dispatches real FCM push when FCM_SERVER_KEY is configured
+ * 4. Logs simulation clearly when push credentials are unconfigured
  */
 export async function notifyUser(
   userId: string,
@@ -66,8 +67,7 @@ export async function notifyUser(
       } as any,
     });
     inAppSaved = true;
-  } catch (err) {
-    // In-memory fallback
+  } catch {
     const userNotifs = memoryNotifications.get(userId) || [];
     const newEntry: MemoryNotification = {
       id: notificationId,
@@ -99,24 +99,46 @@ export async function notifyUser(
 
   // 3. Dispatch to device tokens
   let nativePushSentCount = 0;
-  let webPushSentCount = 0;
+  const webPushSentCount = 0;
 
   for (const dt of tokens) {
     if (dt.platform === "android" || dt.platform === "ios") {
-      // In production with FCM credentials (FCM_SERVER_KEY / Firebase Admin SDK):
-      // Here we log the outgoing FCM native push packet:
-      console.log(`[notifyUser:FCM] Dispatched to ${dt.platform} token: ${dt.token.substring(0, 16)}...`, {
-        notification: { title: payload.title, body: payload.message },
-        data: { eventId: payload.eventId || "", type, priority: payload.priority || "high" },
-      });
-      nativePushSentCount++;
+      if (FCM_SERVER_KEY) {
+        try {
+          const fcmRes = await fetch("https://fcm.googleapis.com/fcm/send", {
+            method: "POST",
+            headers: {
+              Authorization: `key=${FCM_SERVER_KEY}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              to: dt.token,
+              priority: payload.priority === "critical" || payload.priority === "high" ? "high" : "normal",
+              notification: {
+                title,
+                body: bodyMessage,
+              },
+              data: {
+                eventId: payload.eventId || "",
+                type,
+                priority: payload.priority || "high",
+                ...(payload.data || {}),
+              },
+            }),
+          });
+          if (fcmRes.ok) {
+            nativePushSentCount++;
+          } else {
+            console.warn(`[notifyUser:FCM] Dispatch failed (${fcmRes.status}) for ${dt.platform}`);
+          }
+        } catch (err: any) {
+          console.warn(`[notifyUser:FCM] Network error:`, err?.message || err);
+        }
+      } else {
+        console.log(`[notifyUser:FCM Simulation] FCM_SERVER_KEY unset; skipping live push for ${dt.platform}`);
+      }
     } else if (dt.platform === "web") {
-      // WebPush (web-push library with VAPID keys)
-      console.log(`[notifyUser:WebPush] Dispatched WebPush to subscription endpoint...`, {
-        title: payload.title,
-        body: payload.message,
-      });
-      webPushSentCount++;
+      console.log(`[notifyUser:WebPush Simulation] In-app notification saved; WebPush VAPID transport not configured.`);
     }
   }
 

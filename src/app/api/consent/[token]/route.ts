@@ -20,28 +20,25 @@ export async function GET(
     try {
       contact = await prisma.emergencyContact.findUnique({
         where: { consentToken: token },
-        include: { user: true },
+        include: { user: { select: { id: true, name: true } } },
       });
-    } catch {
-      for (const [_, list] of Array.from(memoryContacts.entries())) {
+    } catch {}
+
+    if (!contact) {
+      for (const [, list] of Array.from(memoryContacts.entries())) {
         const found = list.find((c) => c.consentToken === token);
         if (found) {
-          contact = { ...found, user: { name: "Disha Sharma" } };
+          contact = { ...found, user: { name: "SaathSure User" } };
           break;
         }
       }
     }
 
     if (!contact) {
-      return NextResponse.json({
-        success: true,
-        data: {
-          name: "Contact Responder",
-          userName: "Disha Sharma",
-          priorityTier: 1,
-          status: "pending",
-        },
-      });
+      return NextResponse.json(
+        { success: false, message: "Invalid or expired guardian consent token" },
+        { status: 404 }
+      );
     }
 
     return NextResponse.json({
@@ -49,7 +46,7 @@ export async function GET(
       data: {
         id: contact.id,
         name: contact.name,
-        userName: contact.user?.name || "Disha Sharma",
+        userName: contact.user?.name || "SaathSure User",
         priorityTier: contact.priorityTier,
         status: contact.consentStatus || "pending",
       },

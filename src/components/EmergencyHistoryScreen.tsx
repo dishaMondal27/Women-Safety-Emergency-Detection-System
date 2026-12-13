@@ -6,12 +6,18 @@ import { emergencyHistoryApi } from "@/lib/api";
 
 export function EmergencyHistoryScreen() {
   const [incidents, setIncidents] = useState<HistoryIncident[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let isMounted = true;
-    emergencyHistoryApi.getAll().then((data) => {
-      if (isMounted) setIncidents(data);
-    });
+    emergencyHistoryApi
+      .getAll()
+      .then((data) => {
+        if (isMounted) setIncidents(data);
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
     return () => {
       isMounted = false;
     };
@@ -28,7 +34,19 @@ export function EmergencyHistoryScreen() {
 
       {/* Incident List */}
       <div className="space-y-3">
-        {incidents.map((inc) => (
+        {loading ? (
+          <div className="bg-surface-container-lowest dark:bg-[#1E1329] rounded-xl p-6 text-center text-xs text-on-surface-variant border border-primary/10">
+            Loading incident history...
+          </div>
+        ) : incidents.length === 0 ? (
+          <div className="bg-surface-container-lowest dark:bg-[#1E1329] rounded-xl p-6 text-center space-y-1 border border-primary/10">
+            <p className="text-sm font-bold text-on-surface">No Incidents Recorded</p>
+            <p className="text-xs text-on-surface-variant">
+              Your emergency alerts, check-in escalations, and practice drills will appear here.
+            </p>
+          </div>
+        ) : (
+          incidents.map((inc) => (
           <div
             key={inc.id}
             className="bg-surface-container-lowest dark:bg-[#1E1329] rounded-xl p-4 shadow-sm border border-primary/10 space-y-2"
@@ -67,7 +85,8 @@ export function EmergencyHistoryScreen() {
               </span>
             </div>
           </div>
-        ))}
+          ))
+        )}
       </div>
     </div>
   );

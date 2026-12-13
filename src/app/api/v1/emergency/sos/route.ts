@@ -21,18 +21,41 @@ export async function POST(req: NextRequest) {
     let contactsCount = 4;
 
     try {
-      incident = await prisma.sosIncident.create({
-        data: {
-          userId,
-          status: "ACTIVE",
-          triggerType: triggerType || "BUTTON_HOLD",
-          latitude: latitude ? parseFloat(latitude) : null,
-          longitude: longitude ? parseFloat(longitude) : null,
-          address: address || null,
-          batteryLevel: batteryLevel ? parseInt(batteryLevel, 10) : null,
-          notes: notes || null,
-        },
-      });
+      const eventId = "evt-" + Date.now();
+      const [createdIncident] = await Promise.all([
+        prisma.sosIncident.create({
+          data: {
+            userId,
+            status: "ACTIVE",
+            triggerType: triggerType || "BUTTON_HOLD",
+            latitude: latitude ? parseFloat(latitude) : null,
+            longitude: longitude ? parseFloat(longitude) : null,
+            address: address || null,
+            batteryLevel: batteryLevel ? parseInt(batteryLevel, 10) : null,
+            notes: notes || null,
+          },
+        }),
+        prisma.emergencyEvent.create({
+          data: {
+            id: eventId,
+            userId,
+            type: triggerType === "DURESS_PIN" ? "duress" : "sos",
+            status: "active",
+            isSilent: triggerType === "DURESS_PIN",
+            location: {
+              latitude: latitude ? parseFloat(latitude) : null,
+              longitude: longitude ? parseFloat(longitude) : null,
+              address: address || null,
+            },
+            details: {
+              batteryLevel: batteryLevel ? parseInt(batteryLevel, 10) : null,
+              triggerType: triggerType || "BUTTON_HOLD",
+              notes: notes || null,
+            },
+          },
+        }),
+      ]);
+      incident = createdIncident;
 
       const contacts = await prisma.emergencyContact.findMany({
         where: { userId },
