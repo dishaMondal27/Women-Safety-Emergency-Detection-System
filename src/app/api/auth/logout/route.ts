@@ -53,6 +53,14 @@ export async function POST(req: NextRequest) {
       path: "/",
     });
 
+    response.cookies.set("saathsure_has_session", "", {
+      httpOnly: false,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: 0,
+      path: "/",
+    });
+
     return response;
   } catch (error) {
     const response = NextResponse.json(
@@ -65,6 +73,7 @@ export async function POST(req: NextRequest) {
     response.cookies.set("saathsure_access", "", { path: "/", maxAge: 0 });
     response.cookies.set("saathsure_refresh", "", { path: "/", maxAge: 0 });
     response.cookies.set("saathsure_unlock", "", { path: "/", maxAge: 0 });
+    response.cookies.set("saathsure_has_session", "", { path: "/", maxAge: 0 });
     return response;
   }
 }

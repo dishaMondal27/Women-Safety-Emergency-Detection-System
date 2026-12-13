@@ -198,6 +198,14 @@ export async function POST(req: NextRequest) {
       path: "/",
     });
 
+    response.cookies.set("saathsure_has_session", "1", {
+      httpOnly: false,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: REFRESH_TOKEN_EXPIRY_DAYS * 24 * 60 * 60,
+      path: "/",
+    });
+
     response.cookies.delete("saathsure_mock_user");
 
     return response;

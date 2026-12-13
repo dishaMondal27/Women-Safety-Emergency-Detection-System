@@ -257,6 +257,14 @@ export async function POST(req: NextRequest) {
       path: "/",
     });
 
+    res.cookies.set("saathsure_has_session", "1", {
+      httpOnly: false,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: REFRESH_TOKEN_EXPIRY_DAYS * 24 * 60 * 60,
+      path: "/",
+    });
+
     return res;
   } catch {
     await jitter(50, 100);

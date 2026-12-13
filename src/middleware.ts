@@ -92,8 +92,14 @@ export async function middleware(request: NextRequest) {
   const hasValidRefresh = !hasValidAccess && (await verifyEdgeJwt(refreshToken, refreshSecret));
   const hasSession = hasValidAccess || hasValidRefresh;
 
-  // Redirect authenticated users away from /login or /signup only if access token is valid
-  if (hasValidAccess && (pathname === "/login" || pathname === "/signup")) {
+  // Redirect authenticated users away from /, /splash, /login, or /signup when access token is valid
+  if (
+    hasValidAccess &&
+    (pathname === "/" ||
+      pathname === "/splash" ||
+      pathname === "/login" ||
+      pathname === "/signup")
+  ) {
     url.pathname = "/home";
     const res = NextResponse.redirect(url);
     res.cookies.delete("saathsure_mock_user");

@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
-import { useAuth } from "@/lib/auth";
+import { useAuth } from "@/lib/auth/index";
 import { authenticatedFetch } from "@/lib/api";
 import { nativeHaptics } from "@/lib/native";
 import { Loader2 } from "lucide-react";

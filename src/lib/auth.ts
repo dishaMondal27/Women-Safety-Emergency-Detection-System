@@ -84,7 +84,3 @@ export function isFullUnlockSession(req: NextRequest, userId: string): boolean {
     return false;
   }
 }
-
-// Re-export client Auth components
-export { AuthProvider, useAuth } from "./auth/index";
-export type { User, SignInCredentials, SignUpCredentials } from "./auth/index";

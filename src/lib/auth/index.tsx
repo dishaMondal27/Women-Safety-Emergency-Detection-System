@@ -83,6 +83,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!accessToken) {
         accessToken = getCookie("saathsure_access");
       }
+      const refreshTokenHint =
+        (await nativeStorage.get(REFRESH_KEY)) || getCookie("saathsure_refresh");
+      const hasSessionHint = getCookie("saathsure_has_session") === "1";
+
+      // Skip unauthenticated /api/auth/me round-trip when no tokens or session hint exist
+      if (!accessToken && !refreshTokenHint && !hasSessionHint) {
+        setUser(null);
+        setIsLoading(false);
+        return;
+      }
 
       // If we have an access token or cookie, verify with /api/auth/me
       const headers: Record<string, string> = {};
@@ -323,6 +333,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       deleteCookie("saathsure_access");
       deleteCookie("saathsure_refresh");
+      deleteCookie("saathsure_has_session");
       deleteCookie("saathsure_mock_user");
       deleteCookie("saathsure_disclaimer_accepted");
 

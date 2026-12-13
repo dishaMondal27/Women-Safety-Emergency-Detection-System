@@ -27,7 +27,7 @@ import { GuardianInviteModal } from "@/components/GuardianInviteModal";
 import { EditProfileModal } from "@/components/EditProfileModal";
 import { EvidenceAuditModal } from "@/components/EvidenceAuditModal";
 import { nativeHaptics } from "@/lib/native";
-import { useAuth } from "@/lib/auth";
+import { useAuth } from "@/lib/auth/index";
 import { contactsApi, notificationsApi, authenticatedFetch } from "@/lib/api";
 import { Guardian } from "@/lib/mock";
 import { useRouter } from "next/navigation";

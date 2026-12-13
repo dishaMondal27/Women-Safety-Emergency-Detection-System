@@ -1,9 +1,12 @@
 "use client";
 
 import React, { useState } from "react";
+import { Loader2 } from "lucide-react";
 import { nativeHaptics } from "@/lib/native";
 
 export function SplashScreen({ onFinish }: { onFinish: () => void }) {
+  const [navigating, setNavigating] = useState(false);
+
   return (
     <div className="fixed inset-0 z-50 bg-[#FFF7FF] dark:bg-[#150D1E] flex flex-col items-center justify-between py-16 px-6">
       <div className="flex-1 flex flex-col items-center justify-center text-center space-y-4">
@@ -21,14 +24,26 @@ export function SplashScreen({ onFinish }: { onFinish: () => void }) {
 
       <div className="w-full max-w-xs space-y-3 text-center">
         <button
+          disabled={navigating}
           onClick={() => {
+            if (navigating) return;
+            setNavigating(true);
             nativeHaptics.medium();
             onFinish();
           }}
-          className="w-full h-13 py-3.5 rounded-full bg-primary-container text-white font-bold text-sm shadow-md hover:bg-primary active:scale-95 transition-all flex items-center justify-center gap-2"
+          className="w-full h-13 py-3.5 rounded-full bg-primary-container text-white font-bold text-sm shadow-md hover:bg-primary active:scale-95 disabled:opacity-75 transition-all flex items-center justify-center gap-2"
         >
-          <span>Get Started</span>
-          <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+          {navigating ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Opening...</span>
+            </>
+          ) : (
+            <>
+              <span>Get Started</span>
+              <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+            </>
+          )}
         </button>
         <p className="text-[11px] text-on-surface-variant">Version 2.0 • Peer-to-Peer Encryption</p>
       </div>
