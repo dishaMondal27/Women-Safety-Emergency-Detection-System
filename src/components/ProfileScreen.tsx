@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useTheme } from "./ThemeProvider";
 import { nativeHaptics } from "@/lib/native";
+import { authenticatedFetch } from "@/lib/api";
 
 const TRIGGERS_STORAGE_KEY = "saathsure_profile_triggers";
 
@@ -36,6 +37,16 @@ export function ProfileScreen({
   const [fallDetection, setFallDetection] = useState(true);
   const [shakeSos, setShakeSos] = useState(true);
   const [voiceHotword, setVoiceHotword] = useState(true);
+  const [imgError, setImgError] = useState(false);
+  const [medicalStatus, setMedicalStatus] = useState<{
+    loading: boolean;
+    configured: boolean;
+    bloodType?: string | null;
+  }>({ loading: true, configured: false });
+
+  useEffect(() => {
+    setImgError(false);
+  }, [userAvatar]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -48,6 +59,30 @@ export function ProfileScreen({
         if (typeof parsed.voiceHotword === "boolean") setVoiceHotword(parsed.voiceHotword);
       }
     } catch {}
+
+    let mounted = true;
+    authenticatedFetch("/api/medical")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!mounted) return;
+        const p = json?.data?.profile;
+        const hasInfo = Boolean(
+          p && (p.bloodType || p.allergies || p.medications || p.notes)
+        );
+        setMedicalStatus({
+          loading: false,
+          configured: hasInfo,
+          bloodType: p?.bloodType || null,
+        });
+      })
+      .catch(() => {
+        if (mounted) {
+          setMedicalStatus({ loading: false, configured: false });
+        }
+      });
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   const persistTriggerToggle = (
@@ -63,9 +98,12 @@ export function ProfileScreen({
     if (typeof window !== "undefined") {
       try {
         localStorage.setItem(TRIGGERS_STORAGE_KEY, JSON.stringify(nextState));
+        window.dispatchEvent(new Event("saathsure_triggers_updated"));
       } catch {}
     }
   };
+
+  const cleanAvatar = userAvatar?.trim() || "";
 
   return (
     <div className="flex flex-col w-full px-4 py-3 space-y-4">
@@ -75,10 +113,11 @@ export function ProfileScreen({
           <div className="relative flex-shrink-0">
             {isLoading ? (
               <div className="w-16 h-16 rounded-full bg-surface-container-high dark:bg-surface-container animate-pulse ring-4 ring-primary/20" />
-            ) : userAvatar ? (
+            ) : cleanAvatar && !imgError ? (
               <img
-                src={userAvatar}
+                src={cleanAvatar}
                 alt={userName || "Profile"}
+                onError={() => setImgError(true)}
                 className="w-16 h-16 rounded-full object-cover ring-4 ring-primary/20"
               />
             ) : (
@@ -103,9 +142,31 @@ export function ProfileScreen({
                 )}
               </>
             )}
-            <div className="inline-flex items-center gap-1 mt-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Medical ID Active
-            </div>
+            <Link
+              href="/medical"
+              className={`inline-flex items-center gap-1 mt-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold transition-opacity hover:opacity-85 ${
+                medicalStatus.loading
+                  ? "bg-surface-container text-on-surface-variant"
+                  : medicalStatus.configured
+                  ? "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300"
+                  : "bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300"
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  medicalStatus.loading
+                    ? "bg-on-surface-variant animate-pulse"
+                    : medicalStatus.configured
+                    ? "bg-emerald-500"
+                    : "bg-amber-500"
+                }`}
+              />
+              {medicalStatus.loading
+                ? "Checking Medical ID..."
+                : medicalStatus.configured
+                ? `Medical ID Active${medicalStatus.bloodType ? ` • ${medicalStatus.bloodType}` : ""}`
+                : "Set Up Medical ID"}
+            </Link>
           </div>
         </div>
 
@@ -126,7 +187,7 @@ export function ProfileScreen({
       {/* Hardware Safety Detection Toggles */}
       <div className="bg-surface-container-lowest dark:bg-[#1E1329] rounded-xl p-4 shadow-sm border border-primary/10 space-y-3">
         <h3 className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
-          Telemetry &amp; Sensor Triggers
+          Trigger Preferences (Saved Locally)
         </h3>
 
         <div className="flex items-center justify-between py-1">

@@ -3,7 +3,14 @@
 import React, { useState, useRef, useEffect } from "react";
 import { nativeHaptics } from "@/lib/native";
 import { Guardian } from "@/lib/mock";
-import { contactsApi } from "@/lib/api";
+import { contactsApi, safeHavensApi } from "@/lib/api";
+
+function getTimeGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
 
 export function BentoHomeScreen({
   userName,
@@ -69,6 +76,121 @@ export function BentoHomeScreen({
   const [isDistress, setIsDistress] = useState(false);
   const [safeConfirmed, setSafeConfirmed] = useState(false);
   const [sirenActive, setSirenActive] = useState(false);
+  const [battery, setBattery] = useState<{ level: number; charging: boolean } | null>(null);
+  const [gpsState, setGpsState] = useState<{
+    status: "granted" | "denied" | "prompt" | "checking";
+    accuracy?: number;
+  }>({ status: "prompt" });
+  const [nearbyStats, setNearbyStats] = useState<{
+    totalCount: number | null;
+    nearestPolice: { name: string; distance: string } | null;
+  }>({ totalCount: null, nearestPolice: null });
+  const [fallDetectEnabled, setFallDetectEnabled] = useState(true);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    // 1. Live Battery telemetry (when browser exposes Battery Status API)
+    let batteryRef: any = null;
+    const syncBattery = () => {
+      if (!batteryRef) return;
+      setBattery({
+        level: Math.round(batteryRef.level * 100),
+        charging: Boolean(batteryRef.charging),
+      });
+    };
+    if ("getBattery" in navigator) {
+      (navigator as any)
+        .getBattery()
+        .then((bat: any) => {
+          batteryRef = bat;
+          syncBattery();
+          bat.addEventListener("levelchange", syncBattery);
+          bat.addEventListener("chargingchange", syncBattery);
+        })
+        .catch(() => {});
+    }
+
+    // 2. Live trigger preference sync with ProfileScreen
+    const loadTriggers = () => {
+      try {
+        const saved = localStorage.getItem("saathsure_profile_triggers");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (typeof parsed.fallDetection === "boolean") {
+            setFallDetectEnabled(parsed.fallDetection);
+          }
+        }
+      } catch {}
+    };
+    loadTriggers();
+    window.addEventListener("saathsure_triggers_updated", loadTriggers);
+    window.addEventListener("storage", loadTriggers);
+
+    // 3. Non-intrusive geolocation permission check + nearby police lookup if already granted
+    let mounted = true;
+    const readGpsAndServices = () => {
+      if (!navigator.geolocation) {
+        setGpsState({ status: "denied" });
+        return;
+      }
+      setGpsState((prev) => ({ ...prev, status: "checking" }));
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (!mounted) return;
+          setGpsState({ status: "granted", accuracy: pos.coords.accuracy });
+          safeHavensApi
+            .getNearby(pos.coords.latitude, pos.coords.longitude, 5)
+            .then((havens) => {
+              if (!mounted) return;
+              const police = havens.find((h) => h.type === "police") || null;
+              setNearbyStats({
+                totalCount: havens.length,
+                nearestPolice: police
+                  ? { name: police.name, distance: police.distance }
+                  : null,
+              });
+            })
+            .catch(() => {});
+        },
+        (err) => {
+          if (!mounted) return;
+          if (err.code === err.PERMISSION_DENIED) {
+            setGpsState({ status: "denied" });
+          } else {
+            setGpsState({ status: "prompt" });
+          }
+        },
+        { enableHighAccuracy: false, timeout: 6000, maximumAge: 60000 }
+      );
+    };
+
+    if (navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: "geolocation" as PermissionName })
+        .then((perm) => {
+          if (!mounted) return;
+          if (perm.state === "granted") {
+            readGpsAndServices();
+          } else if (perm.state === "denied") {
+            setGpsState({ status: "denied" });
+          } else {
+            setGpsState({ status: "prompt" });
+          }
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      mounted = false;
+      window.removeEventListener("saathsure_triggers_updated", loadTriggers);
+      window.removeEventListener("storage", loadTriggers);
+      if (batteryRef) {
+        batteryRef.removeEventListener("levelchange", syncBattery);
+        batteryRef.removeEventListener("chargingchange", syncBattery);
+      }
+    };
+  }, []);
 
   const timerRef = useRef<number | null>(null);
   const startTimestampRef = useRef<number>(0);
@@ -173,7 +295,7 @@ export function BentoHomeScreen({
                   Active Shield
                 </p>
                 <h2 className="text-base font-bold text-on-surface truncate">
-                  Good evening, {userName}
+                  {getTimeGreeting()}, {userName}
                 </h2>
               </>
             )}
@@ -226,24 +348,69 @@ export function BentoHomeScreen({
             </div>
           </div>
 
-          <h1 className="text-xl font-bold text-on-surface">All Systems Secure</h1>
+          <h1 className="text-xl font-bold text-on-surface">
+            {totalGuardiansCount > 0 ? "Safety Circle Armed" : "Complete Your Safety Circle"}
+          </h1>
           <p className="text-xs text-on-surface-variant max-w-xs mt-1">
-            Guard Mode: High Sensitivity • GPS: Accurate (3m) • Battery 84%
+            {totalGuardiansCount > 0
+              ? `${totalGuardiansCount} Guardian${totalGuardiansCount === 1 ? "" : "s"} Linked`
+              : "No Guardians Added"}
+            {" • "}
+            {gpsState.status === "granted" && gpsState.accuracy
+              ? `GPS ±${Math.round(gpsState.accuracy)}m`
+              : gpsState.status === "denied"
+              ? "GPS Blocked"
+              : "GPS Standby"}
+            {battery ? ` • Battery ${battery.level}%` : ""}
           </p>
 
           {/* Telemetry Status Pills */}
           <div className="flex flex-wrap items-center justify-center gap-1.5 mt-3">
+            <button
+              type="button"
+              onClick={() => onNavigateTab("live-share")}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container dark:bg-surface-container-high text-on-surface-variant text-xs font-semibold hover:opacity-90 transition-opacity"
+            >
+              <span
+                className={`material-symbols-outlined text-[15px] ${
+                  gpsState.status === "granted"
+                    ? "text-emerald-600"
+                    : gpsState.status === "denied"
+                    ? "text-rose-600"
+                    : "text-amber-600"
+                }`}
+              >
+                {gpsState.status === "granted"
+                  ? "gps_fixed"
+                  : gpsState.status === "denied"
+                  ? "location_disabled"
+                  : "my_location"}
+              </span>
+              {gpsState.status === "granted"
+                ? gpsState.accuracy
+                  ? `GPS ±${Math.round(gpsState.accuracy)}m`
+                  : "GPS Locked"
+                : gpsState.status === "denied"
+                ? "GPS Blocked"
+                : "GPS Standby"}
+            </button>
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container dark:bg-surface-container-high text-on-surface-variant text-xs font-semibold">
-              <span className="material-symbols-outlined text-[15px] text-emerald-600">gps_fixed</span>
-              GPS Locked
+              <span className="material-symbols-outlined text-[15px] text-primary dark:text-primary-fixed">
+                {battery
+                  ? battery.charging
+                    ? "battery_charging_full"
+                    : "battery_std"
+                  : "verified_user"}
+              </span>
+              {battery
+                ? `Battery ${battery.level}%${battery.charging ? " ⚡" : ""}`
+                : "112 Armed"}
             </span>
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container dark:bg-surface-container-high text-on-surface-variant text-xs font-semibold">
-              <span className="material-symbols-outlined text-[15px] text-primary dark:text-primary-fixed">mic</span>
-              Discrete Audio On
-            </span>
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container dark:bg-surface-container-high text-on-surface-variant text-xs font-semibold">
-              <span className="material-symbols-outlined text-[15px] text-secondary">wifi_tethering</span>
-              Fall Detect Active
+              <span className="material-symbols-outlined text-[15px] text-secondary">
+                wifi_tethering
+              </span>
+              {fallDetectEnabled ? "Motion Pref On" : "Manual SOS"}
             </span>
           </div>
 
@@ -617,7 +784,9 @@ export function BentoHomeScreen({
             </div>
             <h4 className="text-sm font-bold text-on-surface">Safe Havens</h4>
             <p className="text-xs text-on-surface-variant mt-1">
-              2 verified women-friendly pharmacies &amp; 24/7 cafes within 300m.
+              {nearbyStats.totalCount !== null
+                ? `${nearbyStats.totalCount} verified nearby police posts, hospitals & pharmacies found within 5km.`
+                : "Find verified police posts, hospitals & 24/7 pharmacies near you."}
             </p>
           </div>
           <button
@@ -677,20 +846,28 @@ export function BentoHomeScreen({
       </div>
 
       {/* Persistent Emergency Incident Strip Preview (Resting / Armed State) */}
-      <div className="rounded-xl bg-primary-container text-white p-3.5 flex items-center justify-between shadow-md">
-        <div className="flex items-center gap-3">
+      <button
+        type="button"
+        onClick={onOpenSafeHavens}
+        className="w-full text-left rounded-xl bg-primary-container text-white p-3.5 flex items-center justify-between shadow-md hover:opacity-95 transition-opacity"
+      >
+        <div className="flex items-center gap-3 min-w-0">
           <div className="w-9 h-9 rounded-full bg-primary flex items-center justify-center text-white flex-shrink-0">
             <span className="material-symbols-outlined text-[20px]">security</span>
           </div>
-          <div>
+          <div className="min-w-0">
             <p className="text-xs font-bold">SaathSure Rapid Response Armed</p>
-            <p className="text-[11px] text-on-primary-container/90">
-              Local Police Station: 1.4km • Nearest Patrol Unit: 4 mins away
+            <p className="text-[11px] text-on-primary-container/90 truncate">
+              {nearbyStats.nearestPolice
+                ? `Nearest Police: ${nearbyStats.nearestPolice.name} (${nearbyStats.nearestPolice.distance})`
+                : gpsState.status === "denied"
+                ? "112 & guardian alerts armed • Enable GPS for nearest police post"
+                : "112 & guardian alerts armed • Tap to view nearby Safe Havens"}
             </p>
           </div>
         </div>
-        <span className="material-symbols-outlined text-white text-[22px]">verified</span>
-      </div>
+        <span className="material-symbols-outlined text-white text-[22px] shrink-0">verified</span>
+      </button>
     </div>
   );
 }
