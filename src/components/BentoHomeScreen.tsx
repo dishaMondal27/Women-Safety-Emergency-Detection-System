@@ -12,14 +12,22 @@ export function BentoHomeScreen({
   onNavigateTab,
   onOpenFakeCall,
   onOpenSafeHavens,
+  checkInRemaining = null,
+  onOpenCheckIn,
+  onExtendCheckIn,
+  onConfirmSafeCheckIn,
   guardians: initialGuardians,
 }: {
   userName?: string;
   isLoading?: boolean;
   onSosTriggered: () => void;
-  onNavigateTab: (tab: "home" | "live-share" | "circle" | "tools" | "tips") => void;
+  onNavigateTab: (tab: "home" | "live-share" | "circle" | "tools" | "tips" | "safe-havens" | "history") => void;
   onOpenFakeCall: () => void;
   onOpenSafeHavens: () => void;
+  checkInRemaining?: number | null;
+  onOpenCheckIn?: () => void;
+  onExtendCheckIn?: (extraMinutes: number) => void;
+  onConfirmSafeCheckIn?: () => void;
   guardians?: Guardian[];
 }) {
   const [guardians, setGuardians] = useState<Guardian[]>(initialGuardians || []);
@@ -59,7 +67,6 @@ export function BentoHomeScreen({
   const [isDistress, setIsDistress] = useState(false);
   const [safeConfirmed, setSafeConfirmed] = useState(false);
   const [sirenActive, setSirenActive] = useState(false);
-  const [minutesRemaining, setMinutesRemaining] = useState(24);
 
   const timerRef = useRef<number | null>(null);
   const startTimestampRef = useRef<number>(0);
@@ -102,9 +109,12 @@ export function BentoHomeScreen({
     setHelperText("Press & hold in distress • Haptic cancel available within 5s");
   };
 
-  const handleSafeCheckIn = () => {
-    setSafeConfirmed(true);
+  const handleSafeCheckIn = async () => {
     nativeHaptics.medium();
+    if (onConfirmSafeCheckIn && checkInRemaining !== null && checkInRemaining > 0) {
+      await onConfirmSafeCheckIn();
+    }
+    setSafeConfirmed(true);
     setTimeout(() => {
       setSafeConfirmed(false);
     }, 2500);
@@ -113,9 +123,29 @@ export function BentoHomeScreen({
   const handleTestSiren = () => {
     setSirenActive(true);
     nativeHaptics.heavy();
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (AudioCtx) {
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        gain.gain.setValueAtTime(0.35, ctx.currentTime);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => {
+          try {
+            osc.stop();
+            ctx.close();
+          } catch {}
+        }, 500);
+      }
+    } catch {}
     setTimeout(() => {
       setSirenActive(false);
-    }, 1500);
+    }, 1000);
   };
 
   return (
@@ -290,7 +320,7 @@ export function BentoHomeScreen({
                 </span>
               </div>
               <span className="text-[10px] text-secondary bg-secondary-fixed/50 dark:bg-secondary-container/30 px-2 py-0.5 rounded-full font-semibold">
-                3 Viewing
+                {activeGuardiansCount} Ready
               </span>
             </div>
             <h3 className="text-sm font-bold text-on-surface">Location Beacon</h3>
@@ -298,7 +328,7 @@ export function BentoHomeScreen({
               <span className="material-symbols-outlined text-[15px] text-primary dark:text-primary-fixed">
                 near_me
               </span>
-              Connaught Place, Inner Circle
+              {guardians.length > 0 ? "Encrypted Live GPS Ready" : "Add Guardians to Share"}
             </p>
           </div>
 
@@ -315,7 +345,7 @@ export function BentoHomeScreen({
             <div className="relative bg-surface-container-lowest/90 dark:bg-[#1E1329]/90 backdrop-blur-md px-3 py-1.5 rounded-full shadow-md flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
               <span className="text-[11px] text-primary dark:text-primary-fixed font-bold">
-                Speed: 4 km/h (Walking)
+                Open Live Escort Map
               </span>
             </div>
           </div>
@@ -344,37 +374,62 @@ export function BentoHomeScreen({
               <span className="text-[10px] text-secondary font-bold uppercase tracking-wider">
                 Smart Escort
               </span>
-              <span className="text-[10px] text-emerald-700 bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 px-2 py-0.5 rounded-full font-semibold">
-                On Schedule
+              <span
+                className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+                  checkInRemaining && checkInRemaining > 0
+                    ? "text-emerald-700 bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
+                    : "text-on-surface-variant bg-surface-container"
+                }`}
+              >
+                {checkInRemaining && checkInRemaining > 0 ? "Active Timer" : "Standby"}
               </span>
             </div>
             <h3 className="text-sm font-bold text-on-surface">Arrival Timer</h3>
-            <p className="text-xs text-on-surface-variant mt-0.5">Arriving Home (Green Park)</p>
+            <p className="text-xs text-on-surface-variant mt-0.5">
+              {checkInRemaining && checkInRemaining > 0
+                ? "Auto-SOS triggers if unconfirmed"
+                : "Set a timed check-in for commutes"}
+            </p>
           </div>
 
           <div className="my-3 bg-surface-container-low dark:bg-surface-container rounded-lg p-3 flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-full bg-primary-fixed dark:bg-primary-container flex items-center justify-center text-primary dark:text-primary-fixed font-bold text-base">
-                {minutesRemaining}
+              <div className="w-11 h-11 rounded-full bg-primary-fixed dark:bg-primary-container flex items-center justify-center text-primary dark:text-primary-fixed font-bold text-sm">
+                {checkInRemaining && checkInRemaining > 0
+                  ? `${Math.ceil(checkInRemaining / 60)}m`
+                  : "--"}
               </div>
               <div>
                 <p className="text-[10px] text-on-surface-variant uppercase font-semibold">
-                  Time Remaining
+                  {checkInRemaining && checkInRemaining > 0 ? "Time Remaining" : "Check-In Status"}
                 </p>
-                <p className="text-xs font-bold text-on-surface">{minutesRemaining} mins Left</p>
+                <p className="text-xs font-bold text-on-surface">
+                  {checkInRemaining && checkInRemaining > 0
+                    ? `${Math.floor(checkInRemaining / 60)}m ${String(checkInRemaining % 60).padStart(2, "0")}s Left`
+                    : "Not Armed"}
+                </p>
               </div>
             </div>
-            <button
-              onClick={() => setMinutesRemaining((prev) => prev + 15)}
-              className="px-3 py-1.5 rounded-full bg-surface-container-highest text-primary dark:text-primary-fixed text-xs font-bold active:scale-95 transition-transform"
-            >
-              +15m
-            </button>
+            {checkInRemaining && checkInRemaining > 0 ? (
+              <button
+                onClick={() => onExtendCheckIn?.(15)}
+                className="px-3 py-1.5 rounded-full bg-surface-container-highest text-primary dark:text-primary-fixed text-xs font-bold active:scale-95 transition-transform"
+              >
+                +15m
+              </button>
+            ) : (
+              <button
+                onClick={onOpenCheckIn}
+                className="px-3 py-1.5 rounded-full bg-surface-container-highest text-primary dark:text-primary-fixed text-xs font-bold active:scale-95 transition-transform"
+              >
+                Arm
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2 pt-1">
             <button
-              onClick={handleSafeCheckIn}
+              onClick={checkInRemaining && checkInRemaining > 0 ? handleSafeCheckIn : onOpenCheckIn}
               className={`flex-1 min-h-[44px] rounded-full font-bold text-xs flex items-center justify-center gap-1 shadow-sm transition-all ${
                 safeConfirmed
                   ? "bg-emerald-600 text-white"
@@ -382,9 +437,13 @@ export function BentoHomeScreen({
               }`}
             >
               <span className="material-symbols-outlined text-[18px]">
-                {safeConfirmed ? "done_all" : "task_alt"}
+                {safeConfirmed ? "done_all" : checkInRemaining && checkInRemaining > 0 ? "task_alt" : "timer"}
               </span>
-              {safeConfirmed ? "Confirmed Safe!" : "I'm Safe"}
+              {safeConfirmed
+                ? "Confirmed Safe!"
+                : checkInRemaining && checkInRemaining > 0
+                ? "I'm Safe"
+                : "Set Check-In"}
             </button>
             <button
               onClick={() => onNavigateTab("tools")}
@@ -506,7 +565,7 @@ export function BentoHomeScreen({
             className="mt-3 w-full py-2 px-3 rounded-full bg-surface-container dark:bg-surface-container-high text-primary dark:text-primary-fixed text-xs font-bold flex items-center justify-center gap-1 hover:bg-surface-container-highest transition-colors"
           >
             <span className="material-symbols-outlined text-[16px]">directions</span>
-            Locate Nearest (140m)
+            Explore Safe Havens
           </button>
         </div>
 

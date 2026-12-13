@@ -1,8 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import Link from "next/link";
 import { useTheme } from "./ThemeProvider";
 import { nativeHaptics } from "@/lib/native";
+
+const TRIGGERS_STORAGE_KEY = "saathsure_profile_triggers";
 
 export function ProfileScreen({
   userName,
@@ -11,6 +14,10 @@ export function ProfileScreen({
   userAvatar,
   isLoading = false,
   onEditProfile,
+  onOpenHistory,
+  onOpenSafeHavens,
+  onOpenAuditLogs,
+  onOpenSafetyTips,
   onLogout,
 }: {
   userName?: string;
@@ -19,12 +26,46 @@ export function ProfileScreen({
   userAvatar?: string;
   isLoading?: boolean;
   onEditProfile?: () => void;
+  onOpenHistory?: () => void;
+  onOpenSafeHavens?: () => void;
+  onOpenAuditLogs?: () => void;
+  onOpenSafetyTips?: () => void;
   onLogout?: () => void;
 }) {
   const { theme, toggleTheme } = useTheme();
   const [fallDetection, setFallDetection] = useState(true);
   const [shakeSos, setShakeSos] = useState(true);
   const [voiceHotword, setVoiceHotword] = useState(true);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const saved = localStorage.getItem(TRIGGERS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (typeof parsed.fallDetection === "boolean") setFallDetection(parsed.fallDetection);
+        if (typeof parsed.shakeSos === "boolean") setShakeSos(parsed.shakeSos);
+        if (typeof parsed.voiceHotword === "boolean") setVoiceHotword(parsed.voiceHotword);
+      }
+    } catch {}
+  }, []);
+
+  const persistTriggerToggle = (
+    key: "fallDetection" | "shakeSos" | "voiceHotword",
+    nextVal: boolean
+  ) => {
+    const nextState = {
+      fallDetection,
+      shakeSos,
+      voiceHotword,
+      [key]: nextVal,
+    };
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(TRIGGERS_STORAGE_KEY, JSON.stringify(nextState));
+      } catch {}
+    }
+  };
 
   return (
     <div className="flex flex-col w-full px-4 py-3 space-y-4">
@@ -97,7 +138,9 @@ export function ProfileScreen({
           </div>
           <button
             onClick={() => {
-              setFallDetection(!fallDetection);
+              const next = !fallDetection;
+              setFallDetection(next);
+              persistTriggerToggle("fallDetection", next);
               nativeHaptics.light();
             }}
             className={`w-11 h-6 rounded-full relative transition-colors ${
@@ -121,7 +164,9 @@ export function ProfileScreen({
           </div>
           <button
             onClick={() => {
-              setShakeSos(!shakeSos);
+              const next = !shakeSos;
+              setShakeSos(next);
+              persistTriggerToggle("shakeSos", next);
               nativeHaptics.light();
             }}
             className={`w-11 h-6 rounded-full relative transition-colors ${
@@ -145,7 +190,9 @@ export function ProfileScreen({
           </div>
           <button
             onClick={() => {
-              setVoiceHotword(!voiceHotword);
+              const next = !voiceHotword;
+              setVoiceHotword(next);
+              persistTriggerToggle("voiceHotword", next);
               nativeHaptics.light();
             }}
             className={`w-11 h-6 rounded-full relative transition-colors ${
@@ -199,7 +246,7 @@ export function ProfileScreen({
 
       {/* Quick Navigation Links */}
       <div className="bg-surface-container-lowest dark:bg-[#1E1329] rounded-xl p-2 shadow-sm border border-primary/10 divide-y divide-primary/10">
-        <a
+        <Link
           href="/medical"
           className="flex items-center justify-between p-3 hover:bg-surface-container-low transition-colors"
         >
@@ -212,9 +259,77 @@ export function ProfileScreen({
           <span className="material-symbols-outlined text-on-surface-variant text-[18px]">
             chevron_right
           </span>
-        </a>
+        </Link>
 
-        <a
+        {onOpenHistory && (
+          <button
+            onClick={onOpenHistory}
+            className="w-full flex items-center justify-between p-3 hover:bg-surface-container-low transition-colors text-left"
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="material-symbols-outlined text-primary dark:text-primary-fixed text-[20px]">
+                history
+              </span>
+              <span className="text-xs font-semibold text-on-surface">Incident History &amp; Audits</span>
+            </div>
+            <span className="material-symbols-outlined text-on-surface-variant text-[18px]">
+              chevron_right
+            </span>
+          </button>
+        )}
+
+        {onOpenSafeHavens && (
+          <button
+            onClick={onOpenSafeHavens}
+            className="w-full flex items-center justify-between p-3 hover:bg-surface-container-low transition-colors text-left"
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="material-symbols-outlined text-emerald-600 text-[20px]">
+                local_pharmacy
+              </span>
+              <span className="text-xs font-semibold text-on-surface">Verified Safe Havens</span>
+            </div>
+            <span className="material-symbols-outlined text-on-surface-variant text-[18px]">
+              chevron_right
+            </span>
+          </button>
+        )}
+
+        {onOpenAuditLogs && (
+          <button
+            onClick={onOpenAuditLogs}
+            className="w-full flex items-center justify-between p-3 hover:bg-surface-container-low transition-colors text-left"
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="material-symbols-outlined text-secondary text-[20px]">
+                visibility
+              </span>
+              <span className="text-xs font-semibold text-on-surface">Evidence Access Audit Log</span>
+            </div>
+            <span className="material-symbols-outlined text-on-surface-variant text-[18px]">
+              chevron_right
+            </span>
+          </button>
+        )}
+
+        {onOpenSafetyTips && (
+          <button
+            onClick={onOpenSafetyTips}
+            className="w-full flex items-center justify-between p-3 hover:bg-surface-container-low transition-colors text-left"
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="material-symbols-outlined text-amber-600 text-[20px]">
+                menu_book
+              </span>
+              <span className="text-xs font-semibold text-on-surface">Safety Tips &amp; Legal Rights</span>
+            </div>
+            <span className="material-symbols-outlined text-on-surface-variant text-[18px]">
+              chevron_right
+            </span>
+          </button>
+        )}
+
+        <Link
           href="/privacy"
           className="flex items-center justify-between p-3 hover:bg-surface-container-low transition-colors"
         >
@@ -227,7 +342,7 @@ export function ProfileScreen({
           <span className="material-symbols-outlined text-on-surface-variant text-[18px]">
             chevron_right
           </span>
-        </a>
+        </Link>
 
         {onLogout && (
           <button

@@ -33,6 +33,8 @@ export default function ResponderPage({ params }: { params: { token: string } })
   const [statusInput, setStatusInput] = useState("");
   const [submittingStatus, setSubmittingStatus] = useState(false);
   const [expired, setExpired] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [acknowledging, setAcknowledging] = useState(false);
 
   useEffect(() => {
     // If preview token
@@ -80,28 +82,8 @@ export default function ResponderPage({ params }: { params: { token: string } })
         }
       })
       .catch(() => {
-        // Fallback demo for standalone view
-        setData({
-          alertId: "alert-demo-99",
-          userName: "Ananya Sharma",
-          userPhone: "+91 98765 00000",
-          emergencyPhone: "112",
-          status: "ACTIVE_BROADCAST",
-          lastUpdated: "Just now",
-          location: {
-            latitude: 28.6328,
-            longitude: 77.2197,
-            address: "Inner Circle, Connaught Place, New Delhi",
-            accuracy: 4,
-          },
-          responses: [
-            {
-              contactName: "Priya Sharma (Sister)",
-              statusText: "En route, 5 mins away via auto",
-              createdAt: "2m ago",
-            },
-          ],
-        });
+        setExpired(true);
+        setActionError("Unable to load live emergency alert. Please retry or call 112 immediately.");
       })
       .finally(() => {
         setLoading(false);
@@ -109,28 +91,91 @@ export default function ResponderPage({ params }: { params: { token: string } })
   }, [token]);
 
   const handleAcknowledge = async () => {
+    if (acknowledged || acknowledging) return;
     nativeHaptics.medium();
-    setAcknowledged(true);
+    setActionError(null);
+
+    if (token === "demo") {
+      setAcknowledged(true);
+      return;
+    }
+
+    setAcknowledging(true);
+    try {
+      const res = await fetch(`/api/respond/${encodeURIComponent(token)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "acknowledge" }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        setActionError(json?.message || "Failed to acknowledge alert.");
+        return;
+      }
+      setAcknowledged(true);
+    } catch {
+      setActionError("Network error sending acknowledgement.");
+    } finally {
+      setAcknowledging(false);
+    }
   };
 
-  const handleSendStatus = (text: string) => {
-    if (!text.trim()) return;
+  const handleSendStatus = async (text: string) => {
+    if (!text.trim() || submittingStatus) return;
     nativeHaptics.light();
-    setData((prev) => {
-      if (!prev) return null;
-      return {
-        ...prev,
-        responses: [
-          {
-            contactName: "You (Guardian)",
-            statusText: text,
-            createdAt: "Just now",
-          },
-          ...prev.responses,
-        ],
-      };
-    });
-    setStatusInput("");
+    setActionError(null);
+
+    if (token === "demo") {
+      setData((prev) => {
+        if (!prev) return null;
+        return {
+          ...prev,
+          responses: [
+            {
+              contactName: "You (Guardian)",
+              statusText: text,
+              createdAt: "Just now",
+            },
+            ...prev.responses,
+          ],
+        };
+      });
+      setStatusInput("");
+      return;
+    }
+
+    setSubmittingStatus(true);
+    try {
+      const res = await fetch(`/api/respond/${encodeURIComponent(token)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "post_status", statusText: text.trim() }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        setActionError(json?.message || "Failed to post status update.");
+        return;
+      }
+      setData((prev) => {
+        if (!prev) return null;
+        return {
+          ...prev,
+          responses: [
+            {
+              contactName: json.response?.contactName || "Safety Contact",
+              statusText: json.response?.statusText || text.trim(),
+              createdAt: "Just now",
+            },
+            ...prev.responses,
+          ],
+        };
+      });
+      setStatusInput("");
+    } catch {
+      setActionError("Network error posting status.");
+    } finally {
+      setSubmittingStatus(false);
+    }
   };
 
   if (loading) {
@@ -211,9 +256,15 @@ export default function ResponderPage({ params }: { params: { token: string } })
 
       {/* Responder Action Strip */}
       <div className="w-full mt-4 space-y-3">
+        {actionError && (
+          <div className="p-2.5 rounded-xl bg-error-container/50 border border-error/30 text-error text-xs font-semibold">
+            {actionError}
+          </div>
+        )}
         <button
           onClick={handleAcknowledge}
-          className={`w-full h-13 rounded-full font-black text-sm flex items-center justify-center gap-2 shadow-md transition-all ${
+          disabled={acknowledging}
+          className={`w-full h-13 rounded-full font-black text-sm flex items-center justify-center gap-2 shadow-md transition-all disabled:opacity-60 ${
             acknowledged
               ? "bg-emerald-600 text-white"
               : "bg-primary-container text-white hover:bg-primary active:scale-95"
@@ -223,7 +274,9 @@ export default function ResponderPage({ params }: { params: { token: string } })
             {acknowledged ? "check_circle" : "handshake"}
           </span>
           <span>
-            {acknowledged
+            {acknowledging
+              ? "SENDING ACKNOWLEDGEMENT..."
+              : acknowledged
               ? "YOU ACKNOWLEDGED: HELP DISPATCHED"
               : "I AM RESPONDING & COMING TO HELP"}
           </span>

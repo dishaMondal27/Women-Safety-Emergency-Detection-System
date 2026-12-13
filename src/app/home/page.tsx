@@ -25,6 +25,7 @@ import { FirstRunDisclaimerModal } from "@/components/FirstRunDisclaimerModal";
 import { ContactModal } from "@/components/ContactModal";
 import { GuardianInviteModal } from "@/components/GuardianInviteModal";
 import { EditProfileModal } from "@/components/EditProfileModal";
+import { EvidenceAuditModal } from "@/components/EvidenceAuditModal";
 import { nativeHaptics } from "@/lib/native";
 import { useAuth } from "@/lib/auth";
 import { contactsApi, notificationsApi, authenticatedFetch } from "@/lib/api";
@@ -36,7 +37,7 @@ export default function HomeScreen() {
   const router = useRouter();
 
   const [activeTab, setActiveTab] = useState<
-    "home" | "live-share" | "circle" | "tools" | "tips"
+    "home" | "live-share" | "circle" | "tools" | "tips" | "safe-havens" | "history"
   >("home");
 
   // Modals & Overlays
@@ -48,6 +49,7 @@ export default function HomeScreen() {
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [showContactModal, setShowContactModal] = useState(false);
+  const [showAuditModal, setShowAuditModal] = useState(false);
   const [pendingInvite, setPendingInvite] = useState<{
     guardianName: string;
     phone: string;
@@ -283,6 +285,63 @@ export default function HomeScreen() {
     setSosError(null);
   }, []);
 
+  const handleStartCheckIn = useCallback(
+    async (minutes: number) => {
+      const res = await authenticatedFetch("/api/checkin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ durationMinutes: minutes, activityName: "Timed Safety Check-In" }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        throw new Error(json?.message || "Failed to start check-in");
+      }
+      setActiveCheckInId(json.data?.id || null);
+      setCheckInRemaining(minutes * 60);
+      loadNotificationsCount();
+    },
+    [loadNotificationsCount]
+  );
+
+  const handleConfirmSafeCheckIn = useCallback(async () => {
+    if (activeCheckInId) {
+      const res = await authenticatedFetch("/api/checkin", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ checkInId: activeCheckInId, action: "confirm_safe" }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        throw new Error(json?.message || "Failed to confirm safe check-in");
+      }
+    }
+    setActiveCheckInId(null);
+    setCheckInRemaining(null);
+    loadNotificationsCount();
+  }, [activeCheckInId, loadNotificationsCount]);
+
+  const handleExtendCheckIn = useCallback(
+    async (extraMinutes: number) => {
+      if (activeCheckInId) {
+        const res = await authenticatedFetch("/api/checkin", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            checkInId: activeCheckInId,
+            action: "extend",
+            additionalMinutes: extraMinutes,
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.success) {
+          throw new Error(json?.message || "Failed to extend check-in");
+        }
+      }
+      setCheckInRemaining((prev) => (prev ?? 0) + extraMinutes * 60);
+    },
+    [activeCheckInId]
+  );
+
   const handleSignOut = async () => {
     await signOut();
     router.replace("/login");
@@ -370,7 +429,15 @@ export default function HomeScreen() {
             onSosTriggered={handleTriggerSos}
             onNavigateTab={setActiveTab}
             onOpenFakeCall={() => setShowFakeCall(true)}
-            onOpenSafeHavens={() => setActiveTab("tools")}
+            onOpenSafeHavens={() => setActiveTab("safe-havens")}
+            checkInRemaining={checkInRemaining}
+            onOpenCheckIn={() => setShowCheckInModal(true)}
+            onExtendCheckIn={(mins) => {
+              handleExtendCheckIn(mins).catch(() => {});
+            }}
+            onConfirmSafeCheckIn={() => {
+              handleConfirmSafeCheckIn().catch(() => {});
+            }}
           />
         )}
 
@@ -408,11 +475,43 @@ export default function HomeScreen() {
         )}
 
         {activeTab === "tips" && <SafetyTipsScreen />}
+
+        {activeTab === "safe-havens" && (
+          <div className="space-y-2">
+            <div className="px-4 pt-2">
+              <button
+                onClick={() => setActiveTab("home")}
+                className="inline-flex items-center gap-1 text-xs font-bold text-primary dark:text-primary-fixed hover:underline"
+              >
+                <span className="material-symbols-outlined text-[16px]">arrow_back</span>
+                Back to Dashboard
+              </button>
+            </div>
+            <NearbyHelpScreen />
+          </div>
+        )}
+
+        {activeTab === "history" && (
+          <div className="space-y-2">
+            <div className="px-4 pt-2">
+              <button
+                onClick={() => setActiveTab("home")}
+                className="inline-flex items-center gap-1 text-xs font-bold text-primary dark:text-primary-fixed hover:underline"
+              >
+                <span className="material-symbols-outlined text-[16px]">arrow_back</span>
+                Back to Dashboard
+              </button>
+            </div>
+            <EmergencyHistoryScreen />
+          </div>
+        )}
       </main>
 
       {/* Fixed Bottom Tab Bar */}
       <BottomTabBar
-        activeTab={activeTab}
+        activeTab={
+          activeTab === "safe-havens" || activeTab === "history" ? "home" : activeTab
+        }
         onTabChange={setActiveTab}
         onSosTrigger={handleTriggerSos}
       />
@@ -450,54 +549,9 @@ export default function HomeScreen() {
         onClose={() => setShowCheckInModal(false)}
         onTriggerSos={() => handleTriggerSos("CHECKIN_MANUAL_SOS")}
         checkInRemaining={checkInRemaining}
-        onStartCheckIn={async (minutes) => {
-          const res = await authenticatedFetch("/api/checkin", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ durationMinutes: minutes, activityName: "Timed Safety Check-In" }),
-          });
-          const json = await res.json().catch(() => ({}));
-          if (!res.ok || !json.success) {
-            throw new Error(json?.message || "Failed to start check-in");
-          }
-          setActiveCheckInId(json.data?.id || null);
-          setCheckInRemaining(minutes * 60);
-          loadNotificationsCount();
-        }}
-        onCancelCheckIn={async () => {
-          if (activeCheckInId) {
-            const res = await authenticatedFetch("/api/checkin", {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ checkInId: activeCheckInId, action: "confirm_safe" }),
-            });
-            const json = await res.json().catch(() => ({}));
-            if (!res.ok || !json.success) {
-              throw new Error(json?.message || "Failed to confirm safe check-in");
-            }
-          }
-          setActiveCheckInId(null);
-          setCheckInRemaining(null);
-          loadNotificationsCount();
-        }}
-        onExtendCheckIn={async (extraMinutes) => {
-          if (activeCheckInId) {
-            const res = await authenticatedFetch("/api/checkin", {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                checkInId: activeCheckInId,
-                action: "extend",
-                additionalMinutes: extraMinutes,
-              }),
-            });
-            const json = await res.json().catch(() => ({}));
-            if (!res.ok || !json.success) {
-              throw new Error(json?.message || "Failed to extend check-in");
-            }
-          }
-          setCheckInRemaining((prev) => (prev ?? 0) + extraMinutes * 60);
-        }}
+        onStartCheckIn={handleStartCheckIn}
+        onCancelCheckIn={handleConfirmSafeCheckIn}
+        onExtendCheckIn={handleExtendCheckIn}
       />
 
       {showDisclaimer && (
@@ -523,11 +577,32 @@ export default function HomeScreen() {
               userAvatar={userAvatar}
               isLoading={isLoading}
               onEditProfile={() => setShowEditProfile(true)}
+              onOpenHistory={() => {
+                setShowProfileModal(false);
+                setActiveTab("history");
+              }}
+              onOpenSafeHavens={() => {
+                setShowProfileModal(false);
+                setActiveTab("safe-havens");
+              }}
+              onOpenAuditLogs={() => {
+                setShowProfileModal(false);
+                setShowAuditModal(true);
+              }}
+              onOpenSafetyTips={() => {
+                setShowProfileModal(false);
+                setActiveTab("tips");
+              }}
               onLogout={handleSignOut}
             />
           </div>
         </div>
       )}
+
+      <EvidenceAuditModal
+        isOpen={showAuditModal}
+        onClose={() => setShowAuditModal(false)}
+      />
 
       {showEditProfile && (
         <EditProfileModal
